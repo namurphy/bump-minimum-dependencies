@@ -4,6 +4,7 @@ import datetime as dt
 
 __all__ = ["DAYS_PER_MONTH", "DEFAULT_COOLDOWN_MONTHS", "DEFAULT_DROP_MONTHS", "Inputs"]
 
+import dataclasses
 import functools
 import math
 from pathlib import Path
@@ -17,19 +18,42 @@ DEFAULT_COOLDOWN_MONTHS = 21
 DAYS_PER_MONTH = 30.44
 
 
-def _make_lower_case_set(iterable: tuple[str, ...] | list[str]) -> set[str]:
-    return {s.lower() for s in iterable}
+def _make_lower_case_set(iterable: tuple[str, ...]) -> frozenset[str]:
+    return frozenset(s.lower() for s in iterable)
 
 
-def _make_package_name_set(iterable: tuple[str, ...] | list[str]) -> set[str]:
-    return {canonicalize_name(s) for s in iterable}
+def _make_package_name_set(iterable: tuple[str, ...]) -> frozenset[str]:
+    return frozenset(canonicalize_name(s) for s in iterable)
 
 
 _VerbosityLiteral = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"]
 
 
+@dataclasses.dataclass(frozen=True, init=False)
 class Inputs:
-    """Inputs provided to bump-minimum-dependencies (see main.py for meanings)."""
+    """
+    Inputs provided to bump-minimum-dependencies.
+
+    The parameters match the options of the command line tool (see
+    ``main.py`` for their meanings). Inputs are immutable once created;
+    the properties give them in the form used by
+    `~bump_minimum_dependencies.bump.BumpMinimumDependencies`.
+    """
+
+    pyproject_file: Path
+    drop_months: float
+    cooldown_months: float
+    no_extras: bool
+    no_groups: bool
+    skip_core: bool
+    only_extra: tuple[str, ...]
+    only_group: tuple[str, ...]
+    skip_package: tuple[str, ...]
+    only_package: tuple[str, ...]
+    skip_group: tuple[str, ...]
+    skip_extra: tuple[str, ...]
+    dry_run: bool
+    verbosity: _VerbosityLiteral
 
     def __init__(  # ruff:ignore[PLR0913]
         self,
@@ -49,44 +73,70 @@ class Inputs:
         dry_run: bool = False,
         verbosity: _VerbosityLiteral = "WARNING",
     ) -> None:
-        """Put the inputs in a more usable form."""
-        if only_group or only_extra:
-            no_groups = True
-            no_extras = True
+        values = {
+            "pyproject_file": Path(pyproject_file),
+            "drop_months": drop_months,
+            "cooldown_months": cooldown_months,
+            "no_extras": no_extras,
+            "no_groups": no_groups,
+            "skip_core": skip_core,
+            "only_extra": tuple(only_extra),
+            "only_group": tuple(only_group),
+            "skip_package": tuple(skip_package),
+            "only_package": tuple(only_package),
+            "skip_group": tuple(skip_group),
+            "skip_extra": tuple(skip_extra),
+            "dry_run": dry_run,
+            "verbosity": verbosity,
+        }
+        # The dataclass is frozen, so attributes are set this way once.
+        for name, value in values.items():
+            object.__setattr__(self, name, value)
 
-        self.pyproject_file: Path = Path(pyproject_file)
-        self.drop_months: float = drop_months
-        self.cooldown_months: float = cooldown_months
-        self.update_all_groups: bool = not no_groups
-        self.update_all_extras: bool = not no_extras
-        self.skip_project_dependencies: bool = bool(
-            skip_core or only_extra or only_group
-        )
-        self.verbosity: _VerbosityLiteral = verbosity
-        self.packages_to_skip: set[str] = _make_package_name_set(skip_package)
-        self.packages_to_update: set[str] = _make_package_name_set(only_package)
-        self.extras_to_update: set[str] = _make_lower_case_set(only_extra)
-        self.extras_to_skip: set[str] = _make_lower_case_set(skip_extra)
-        self.groups_to_update: set[str] = _make_lower_case_set(only_group)
-        self.groups_to_skip: set[str] = _make_lower_case_set(skip_group)
-        self.dry_run = dry_run
+    @property
+    def update_all_groups(self) -> bool:
+        """Whether to update every dependency group not skipped."""
+        return not (self.no_groups or self.only_group or self.only_extra)
 
-    def __str__(self) -> str:
-        """Stringify the inputs, as stored."""
-        for attr in dir(self):
-            if attr.startswith("_") or attr == "today":
-                continue
-            val = getattr(self, attr)
-            if val in (set(), "pyproject.toml"):
-                continue
+    @property
+    def update_all_extras(self) -> bool:
+        """Whether to update every extra not skipped."""
+        return not (self.no_extras or self.only_group or self.only_extra)
 
-        return ", ".join(
-            [
-                f"{attr}: {getattr(self, attr)}"
-                for attr in sorted(dir(self))
-                if not attr.startswith("_") and getattr(self, attr) not in (set(), None)
-            ]
-        )
+    @property
+    def skip_project_dependencies(self) -> bool:
+        """Whether to leave ``project.dependencies`` unchanged."""
+        return bool(self.skip_core or self.only_extra or self.only_group)
+
+    @property
+    def packages_to_skip(self) -> frozenset[str]:
+        """Normalized names of packages to skip."""
+        return _make_package_name_set(self.skip_package)
+
+    @property
+    def packages_to_update(self) -> frozenset[str]:
+        """Normalized names of the only packages to update, if any."""
+        return _make_package_name_set(self.only_package)
+
+    @property
+    def extras_to_update(self) -> frozenset[str]:
+        """Names of the only extras to update, if any."""
+        return _make_lower_case_set(self.only_extra)
+
+    @property
+    def extras_to_skip(self) -> frozenset[str]:
+        """Names of extras to skip."""
+        return _make_lower_case_set(self.skip_extra)
+
+    @property
+    def groups_to_update(self) -> frozenset[str]:
+        """Names of the only dependency groups to update, if any."""
+        return _make_lower_case_set(self.only_group)
+
+    @property
+    def groups_to_skip(self) -> frozenset[str]:
+        """Names of dependency groups to skip."""
+        return _make_lower_case_set(self.skip_group)
 
     @functools.cached_property
     def today(self) -> dt.date:
