@@ -2,14 +2,17 @@
 
 __all__ = [
     "BumpMinimumDependencies",
+    "BumpReport",
     "BumpSinglePackage",
     "InvalidSelectionError",
+    "PlannedBump",
     "combine_requirements",
     "get_new_requirement_for_package",
     "requirement_already_included",
     "select_minimum_version",
 ]
 
+import dataclasses
 import datetime as dt
 import functools
 import shlex
@@ -24,6 +27,8 @@ from dep_logic.specifiers import parse_version_specifier
 from packaging.requirements import Requirement
 from packaging.utils import NormalizedName, canonicalize_name
 from packaging.version import Version
+from rich.markup import escape
+from rich.table import Table
 
 from bump_minimum_dependencies import utils
 from bump_minimum_dependencies.inputs import Inputs
@@ -508,6 +513,122 @@ def get_new_requirement_for_package(
     return new_requirement
 
 
+@dataclasses.dataclass(frozen=True)
+class PlannedBump:
+    """
+    An update to one requirement, made with one ``uv add`` command.
+
+    Parameters
+    ----------
+    original : `~packaging.requirements.Requirement`
+        The requirement as it is in ``pyproject.toml``.
+
+    new_requirement : str
+        The requirement to replace it with.
+
+    group : str, optional
+        The dependency group of the requirement.
+
+    extra : str, optional
+        The optional dependencies category (extra) of the requirement.
+
+    Raises
+    ------
+    ValueError
+        If both ``group`` and ``extra`` are given.
+
+    Examples
+    --------
+    >>> planned = PlannedBump(Requirement("numpy>=1.25"), "numpy>=2", group="dev")
+    >>> planned.uv_command
+    ['uv', 'add', '--frozen', '--group=dev', 'numpy>=2']
+    """
+
+    original: Requirement
+    new_requirement: str
+    group: str | None = None
+    extra: str | None = None
+
+    def __post_init__(self) -> None:
+        """Check that at most one of ``group`` and ``extra`` is given."""
+        if self.group and self.extra:
+            msg = "Cannot set both group and extra in PlannedBump."
+            raise ValueError(msg)
+
+    @property
+    def category(self) -> str:
+        """A short description of where the requirement is."""
+        if self.group:
+            return f"group {self.group}"
+        if self.extra:
+            return f"extra {self.extra}"
+        return "project"
+
+    @property
+    def uv_command(self) -> list[str]:
+        """The ``uv add`` command that makes this update."""
+        if self.group:
+            flag = [f"--group={self.group}"]
+        elif self.extra:
+            flag = [f"--optional={self.extra}"]
+        else:
+            flag = []
+        return ["uv", "add", "--frozen", *flag, self.new_requirement]
+
+
+@dataclasses.dataclass(frozen=True)
+class BumpReport:
+    """
+    The result of `BumpMinimumDependencies.run`.
+
+    Parameters
+    ----------
+    planned : tuple of `PlannedBump`
+        Every planned update.
+
+    failed : tuple of `PlannedBump`
+        The planned updates whose ``uv add`` command failed.
+
+    dry_run : bool
+        Whether the commands were printed instead of run.
+    """
+
+    planned: tuple[PlannedBump, ...] = ()
+    failed: tuple[PlannedBump, ...] = ()
+    dry_run: bool = False
+
+    def table(self) -> Table:
+        """
+        Summarize the updates as a table.
+
+        Returns
+        -------
+        `rich.table.Table`
+            One row per planned update, with its old and new version
+            specifiers and whether it was made.
+        """
+        title = "Planned updates (dry run)" if self.dry_run else "Updates"
+        table = Table(title=title)
+        for column in ("Category", "Package", "Old", "New", "Status"):
+            table.add_column(column)
+
+        for planned in self.planned:
+            if self.dry_run:
+                status = "not run"
+            elif planned in self.failed:
+                status = "[red]failed[/red]"
+            else:
+                status = "[green]updated[/green]"
+            table.add_row(
+                planned.category,
+                planned.original.name,
+                escape(str(planned.original.specifier) or "any"),
+                escape(str(Requirement(planned.new_requirement).specifier)),
+                status,
+            )
+        return table
+
+
 class BumpMinimumDependencies:
     """
     Bump the minimum core dependencies in `pyproject.toml`.
@@ -651,33 +772,76 @@ class BumpMinimumDependencies:
 
         return extras_to_update
 
-    def get_new_requirements(  # ruff:ignore[PLR0912,C901]
+    def _should_update(self, requirement: Requirement) -> bool:
+        """
+        Return `False` for a requirement that is skipped, is a URL, is
+        the project itself, or is not among the packages to update.
+        """
+        name = canonicalize_name(requirement.name)
+        if _name_in(name, self.inputs.packages_to_skip):
+            return False
+
+        # Skip bumping requirements like git+https://github.com/python-poetry/poetry-core.git"
+        if requirement.url:
+            return False
+
+        if self.project_name and _name_in(name, [self.project_name]):
+            return False
+
+        return not (
+            self.inputs.packages_to_update
+            and name not in self.inputs.packages_to_update
+        )
+
+    def _new_requirement_or_none(
+        self,
+        requirement: Requirement,
+        inputs: Inputs,
+    ) -> str | None:
+        """
+        Get the new requirement for a package, or log why it cannot be
+        updated and return `None`.
+        """
+        prefix = package_prefix(requirement.name)
+        try:
+            return get_new_requirement_for_package(
+                requirement=requirement,
+                inputs=inputs,
+                client=self.client,
+            )
+        except NoReleasesError:
+            msg = f"{prefix} No releases identified from PyPI. Skipping."
+            logger.warning(msg)
+        except requests.HTTPError as exc:
+            msg = f"{prefix} Cannot retrieve metadata from PyPI ({exc}). Skipping."
+            logger.warning(msg)
+        except requests.exceptions.JSONDecodeError:
+            msg = f"{prefix} Cannot decode JSON metadata from PyPI. Skipping."
+            logger.warning(msg)
+        except BrokenSpecifierError:
+            # See https://github.com/pdm-project/dep-logic/issues/20
+            msg = (
+                f"{prefix} Unable to update requirements with multiple != "
+                f"specifiers. Skipping."
+            )
+            logger.warning(msg)
+        # Catch all other exceptions since if a package cannot be updated
+        # for whatever reason, it should be skipped with a warning issued.
+        except Exception as exc_info:  # ruff:ignore[BLE001]
+            msg = f"{prefix} Unable to update requirement. Skipping."
+            logger.error(msg, exc_info=exc_info)
+        return None
+
+    def _plan_requirements(
         self,
         requirements: set[Requirement],
         inputs: Inputs,
-    ) -> list[str]:
-        """Get the new requirements for a particular category."""
-        # This method should be refactored to reduce complexity.
-        dependencies_to_update: list[Requirement] = []
-        for requirement in requirements:
-            name = canonicalize_name(requirement.name)
-            if _name_in(name, self.inputs.packages_to_skip):
-                continue
-
-            # Skip bumping requirements like git+https://github.com/python-poetry/poetry-core.git"
-            if requirement.url:
-                continue
-
-            if self.project_name and _name_in(name, [self.project_name]):
-                continue
-
-            if (
-                self.inputs.packages_to_update
-                and name not in self.inputs.packages_to_update
-            ):
-                continue
-
-            dependencies_to_update.append(requirement)
+        *,
+        group: str | None = None,
+        extra: str | None = None,
+    ) -> list[PlannedBump]:
+        """Plan the updates for the requirements of one category."""
+        dependencies_to_update = [r for r in requirements if self._should_update(r)]
 
         if dependencies_to_update:
             logger.debug(
@@ -685,66 +849,145 @@ class BumpMinimumDependencies:
                 f"{', '.join([str(requirement) for requirement in dependencies_to_update])}",
             )
 
-        packages_with_markers: list[NormalizedName] = []
-        for requirement in dependencies_to_update:
-            if requirement.marker:
-                packages_with_markers.append(canonicalize_name(requirement.name))  # ruff:ignore[PERF401]
+        packages_with_markers: set[NormalizedName] = {
+            canonicalize_name(requirement.name)
+            for requirement in dependencies_to_update
+            if requirement.marker
+        }
 
-        new_requirements: list[str] = []
+        planned: list[PlannedBump] = []
         for requirement in dependencies_to_update:
             if canonicalize_name(requirement.name) in packages_with_markers:
                 logger.debug(str(requirement))
                 continue
 
-            try:
-                new_requirement: str | None = get_new_requirement_for_package(
-                    requirement=requirement,
-                    inputs=inputs,
-                    client=self.client,
-                )
-            except NoReleasesError:
-                msg = (
-                    f"{package_prefix(requirement.name)} "
-                    f"No releases identified from PyPI. Skipping."
-                )
-                logger.warning(msg)
-            except requests.HTTPError as exc:
-                msg = (
-                    f"{package_prefix(requirement.name)} Cannot retrieve "
-                    f"metadata from PyPI ({exc}). Skipping."
-                )
-                logger.warning(msg)
-            except requests.exceptions.JSONDecodeError:
-                msg = (
-                    f"{package_prefix(requirement.name)} Cannot decode "
-                    f"JSON metadata from PyPI. Skipping."
-                )
-                logger.warning(msg)
-            except BrokenSpecifierError:
-                # See https://github.com/pdm-project/dep-logic/issues/20
-                msg = (
-                    f"{package_prefix(requirement.name)} Unable to update requirements "
-                    f"with multiple != specifiers. Skipping."
-                )
-                logger.warning(msg)
-            # Catch all other exceptions since if a package cannot be updated
-            # for whatever reason, it should be skipped with a warning issued.
-            except Exception as exc_info:  # ruff:ignore[BLE001]
-                msg = f"{package_prefix(requirement.name)} Unable to update requirement. Skipping."
-                logger.error(msg, exc_info=exc_info)
-            else:
-                if not new_requirement:
-                    continue
+            new_requirement = self._new_requirement_or_none(requirement, inputs)
 
-                if requirement_already_included(
+            if not new_requirement or requirement_already_included(
+                new_requirement=new_requirement,
+                old_requirements=dependencies_to_update,
+            ):
+                continue
+
+            planned.append(
+                PlannedBump(
+                    original=requirement,
                     new_requirement=new_requirement,
-                    old_requirements=dependencies_to_update,
-                ):
-                    continue
+                    group=group,
+                    extra=extra,
+                )
+            )
 
-                new_requirements.append(f"{new_requirement}")
+        return planned
 
-        return new_requirements
+    def get_new_requirements(
+        self,
+        requirements: set[Requirement],
+        inputs: Inputs,
+    ) -> list[str]:
+        """Get the new requirements for a particular category."""
+        return [
+            planned.new_requirement
+            for planned in self._plan_requirements(requirements, inputs)
+        ]
+
+    def plan_project_dependencies(self) -> list[PlannedBump]:
+        """Plan the updates to ``project.dependencies``."""
+        planned = self._plan_requirements(
+            self.project_dependencies_to_update, self.inputs
+        )
+        if not planned:
+            logger.info("No updates for project dependencies.")
+        return planned
+
+    def plan_groups(self) -> list[PlannedBump]:
+        """Plan the updates to dependency groups."""
+        msg = (
+            "No dependency groups to update."
+            if not self.groups_to_update
+            else f"Dependency groups slated for updates: {shlex.join(self.groups_to_update)}"
+        )
+        logger.info(msg)
+
+        planned: list[PlannedBump] = []
+        for group in self.groups_to_update:
+            logger.info(f"Planning updates for dependency group {group!r}.")
+            planned_for_group = self._plan_requirements(
+                self.pyproject.dependency_groups[group], self.inputs, group=group
+            )
+            if not planned_for_group:
+                logger.info(f"No updates for dependency group {group!r}.")
+            planned.extend(planned_for_group)
+        return planned
+
+    def plan_extras(self) -> list[PlannedBump]:
+        """Plan the updates to optional dependencies (extras)."""
+        planned: list[PlannedBump] = []
+        for extra in self.extras_to_update:
+            planned_for_extra = self._plan_requirements(
+                self.pyproject.optional_dependencies[extra], self.inputs, extra=extra
+            )
+            if not planned_for_extra:
+                logger.info(f"No updates for optional dependencies category {extra!r}.")
+            planned.extend(planned_for_extra)
+        return planned
+
+    def plan(self) -> list[PlannedBump]:
+        """
+        Plan every requested update, without changing ``pyproject.toml``.
+
+        Returns
+        -------
+        list of `PlannedBump`
+            The updates for project dependencies, then dependency
+            groups, then extras.
+        """
+        return [
+            *self.plan_project_dependencies(),
+            *self.plan_groups(),
+            *self.plan_extras(),
+        ]
+
+    def apply(self, plan: list[PlannedBump]) -> list[PlannedBump]:
+        """
+        Run ``uv add`` for each planned update, or print the commands
+        for a dry run.
+
+        A separate command is run for each update so that when one
+        fails, the others are still made. This is necessary, for
+        example, when a single package has multiple requirements spread
+        out over multiple lines.
+
+        Parameters
+        ----------
+        plan : list of `PlannedBump`
+            The updates to make, usually from `plan`.
+
+        Returns
+        -------
+        list of `PlannedBump`
+            The updates whose ``uv add`` command failed.
+        """
+        failed: list[PlannedBump] = []
+        for planned in plan:
+            command = planned.uv_command
+            command_string = shlex.join(command)
+
+            if self.inputs.dry_run:
+                click.echo(command_string)
+                continue
+
+            log_uv_command(command)
+
+            try:
+                subprocess.run(command, check=True)  # ruff:ignore[S603]
+            except subprocess.CalledProcessError as exc_info:
+                logger.error(f"Command failed: {command_string}", exc_info=exc_info)
+                logger.warning(
+                    f"Update not performed: {planned.new_requirement}. Continuing."
+                )
+                failed.append(planned)
+        return failed
 
     def run_uv_commands(
         self,
@@ -757,96 +1000,43 @@ class BumpMinimumDependencies:
         if group and extra:
             msg = "Cannot set both group and extra in run_uv_commands."
             raise ValueError(msg)
-
-        if group:
-            flag = [f"--group={group}"]
-            clause = f"dependency group {group!r}"
-        elif extra:
-            flag = [f"--optional={extra}"]
-            clause = f"optional dependencies category {extra!r}"
-        else:
-            flag = []
-            clause = "project dependencies"
-
-        if not new_requirements:
-            logger.info(f"No updates for {clause}.")
-            return
-
-        # Run a separate `uv add` command for each requirement so that
-        # when one package update fails, other package updates will still
-        # be made. This is necessary, for example, when a single package
-        # has multiple requirements spread out over multiple lines.
-
-        for new_requirement in new_requirements:
-            command = [
-                "uv",
-                "add",
-                "--frozen",
-                *flag,
-                new_requirement,
+        self.apply(
+            [
+                PlannedBump(
+                    original=Requirement(new_requirement),
+                    new_requirement=new_requirement,
+                    group=group,
+                    extra=extra,
+                )
+                for new_requirement in new_requirements
             ]
-            command_string = shlex.join(command)
-
-            if self.inputs.dry_run:
-                click.echo(command_string)
-                continue
-
-            log_uv_command(command)
-
-            try:
-                subprocess.run(command, check=True)  # ruff:ignore[S603]
-            except subprocess.CalledProcessError as exc_info:
-                logger.error(
-                    f"Command failed: {command_string}",
-                    exc_info=exc_info,
-                )
-                logger.warning(
-                    f"Update not performed: {new_requirement}. Continuing.",
-                )
+        )
 
     def bump_project_dependencies(self) -> None:
         """Bump requirements in project.dependencies."""
-        new_requirements: list[str] = self.get_new_requirements(
-            requirements=self.project_dependencies_to_update,
-            inputs=self.inputs,
-        )
-        self.run_uv_commands(new_requirements)
+        self.apply(self.plan_project_dependencies())
 
     def bump_groups(self) -> None:
         """Bump requirements in dependency groups."""
-        msg = (
-            "No dependency groups to update."
-            if not self.groups_to_update
-            else f"Dependency groups slated for updates: {shlex.join(self.groups_to_update)}"
-        )
-
-        logger.info(msg)
-
-        for group in self.groups_to_update:
-            msg = f"Bumping dependency group {group!r}."
-            logger.info(msg)
-
-            requirements: set[Requirement] = self.pyproject.dependency_groups[group]
-            new_requirements: list[str] = self.get_new_requirements(
-                requirements=requirements,
-                inputs=self.inputs,
-            )
-            self.run_uv_commands(new_requirements, group=group)
+        self.apply(self.plan_groups())
 
     def bump_extras(self) -> None:
         """Bump requirements in optional dependencies (extras)."""
-        for category in self.extras_to_update:
-            requirements: set[Requirement] = self.pyproject.optional_dependencies[
-                category
-            ]
-            new_requirements: list[str] = self.get_new_requirements(
-                requirements=requirements,
-                inputs=self.inputs,
-            )
-            self.run_uv_commands(new_requirements, extra=category)
+        self.apply(self.plan_extras())
 
-    def run(self) -> None:
-        """Perform all the requested and necessary updates."""
-        self.bump_project_dependencies()
-        self.bump_groups()
-        self.bump_extras()
+    def run(self) -> BumpReport:
+        """
+        Plan all the requested updates, then make them.
+
+        Returns
+        -------
+        BumpReport
+            The planned updates and those that failed.
+        """
+        plan = self.plan()
+        failed = self.apply(plan)
+        return BumpReport(
+            planned=tuple(plan),
+            failed=tuple(failed),
+            dry_run=self.inputs.dry_run,
+        )

@@ -7,6 +7,7 @@ from typing import Literal
 
 import click
 from click.core import ParameterSource
+from rich.console import Console
 
 from bump_minimum_dependencies import bump
 from bump_minimum_dependencies.inputs import (
@@ -205,4 +206,7 @@ def main(  # ruff:ignore[PLR0913]
     except (FileNotFoundError, bump.InvalidSelectionError) as exc:
         raise click.ClickException(str(exc)) from exc
 
-    bump_minimum_dependencies.run()
+    report = bump_minimum_dependencies.run()
+
+    if report.planned:
+        Console(stderr=True).print(report.table())

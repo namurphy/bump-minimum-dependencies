@@ -40,6 +40,7 @@ def test_cli_end_to_end(
 
     assert result.exit_code == 0, result.output
     assert pyproject.read_text() == (data_dir / "pyproject.expected.toml").read_text()
+    assert "Updates" in result.stderr
 
 
 def test_cli_undefined_group() -> None:

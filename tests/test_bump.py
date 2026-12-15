@@ -2,12 +2,15 @@
 
 import datetime as dt
 import shutil
+import subprocess
 import typing
 from pathlib import Path
 
 import pytest
 from _pytest.monkeypatch import MonkeyPatch
+from packaging.requirements import Requirement
 from packaging.version import Version
+from rich.console import Console
 
 from bump_minimum_dependencies import bump
 from bump_minimum_dependencies.inputs import Inputs
@@ -459,3 +462,73 @@ def test_inputs_not_mutated() -> None:  # ruff:ignore[D103]
     inputs = Inputs(pyproject_file=SIMPLE_PYPROJECT)
     bump.BumpMinimumDependencies(inputs)
     assert inputs.packages_to_skip == set()
+
+
+BASIC_DATA = Path(__file__).parent / "data" / "basic_24_21"
+
+
+@pytest.fixture
+def basic_bumper(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> bump.BumpMinimumDependencies:
+    """Make a bumper for a copy of the basic_24_21 test case."""
+    freezer.move_to("2026-01-01")
+    shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
+    monkeypatch.chdir(tmp_path)
+    return bump.BumpMinimumDependencies(Inputs(drop_months=24, cooldown_months=21))
+
+
+def test_plan(basic_bumper: bump.BumpMinimumDependencies) -> None:
+    """Test that planning does not change pyproject.toml."""
+    plan = basic_bumper.plan()
+
+    assert (
+        Path("pyproject.toml").read_text()
+        == (BASIC_DATA / "pyproject.toml").read_text()
+    )
+    assert len(plan) == 10  # ruff:ignore[PLR2004]
+    assert plan[-2:] == [
+        bump.PlannedBump(Requirement("numpy>=1.22.4"), "numpy>=1.26", group="group"),
+        bump.PlannedBump(Requirement("numpy>=1.22.4"), "numpy>=1.26", extra="group"),
+    ]
+    assert {planned.category for planned in plan} == {
+        "project",
+        "group group",
+        "extra group",
+    }
+
+
+def test_apply_reports_failures(
+    basic_bumper: bump.BumpMinimumDependencies,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Test that a failed uv command is reported and the rest still run."""
+    commands: list[list[str]] = []
+
+    def fake_run(command: list[str], **kwargs: typing.Any) -> None:  # ruff:ignore[ANN401,ARG001]
+        commands.append(command)
+        if command[-1].startswith("sunpy"):
+            raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    report = basic_bumper.run()
+
+    assert len(commands) == len(report.planned) == 10  # ruff:ignore[PLR2004]
+    assert [planned.new_requirement for planned in report.failed] == ["sunpy>=5.1"]
+
+    console = Console(record=True, width=120)
+    console.print(report.table())
+    text = console.export_text()
+    assert "failed" in text
+    assert "updated" in text
+    assert ">=1.22.4" in text
+    assert ">=1.26" in text
+
+
+def test_planned_bump_group_and_extra() -> None:
+    """Test that a planned update cannot be in both a group and an extra."""
+    with pytest.raises(ValueError, match="both group and extra"):
+        bump.PlannedBump(Requirement("numpy"), "numpy>=2", group="a", extra="b")
