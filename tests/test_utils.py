@@ -5,10 +5,10 @@ import datetime as dt
 import packaging.requirements
 import packaging.version
 import pytest
-import requests
 from packaging import requirements
 
 from bump_minimum_dependencies import utils
+from bump_minimum_dependencies.pypi import PyPIClient
 
 
 @pytest.mark.parametrize(
@@ -91,11 +91,7 @@ yanked_release = packaging.version.Version("0.2.0")
 def test_make_version_to_release_date_dict_skip() -> None:  # ruff:ignore[D103]
     package = "bump-minimum-dependencies"
 
-    response = requests.get(
-        url=f"https://pypi.org/simple/{package}",
-        headers={"Accept": "application/vnd.pypi.simple.v1+json"},
-        timeout=30,
-    ).json()
+    response = PyPIClient().get_project(package)
 
     result = utils.make_version_to_release_date_dict(
         response,
@@ -114,11 +110,7 @@ def test_make_version_to_release_date_dict_skip() -> None:  # ruff:ignore[D103]
 def test_make_version_to_release_date_dict_keep() -> None:  # ruff:ignore[D103]
     package = "bump-minimum-dependencies"
 
-    response = requests.get(
-        url=f"https://pypi.org/simple/{package}",
-        headers={"Accept": "application/vnd.pypi.simple.v1+json"},
-        timeout=30,
-    ).json()
+    response = PyPIClient().get_project(package)
 
     result = utils.make_version_to_release_date_dict(
         response,
@@ -133,11 +125,7 @@ def test_make_version_to_release_date_dict_keep() -> None:  # ruff:ignore[D103]
 
 def test_make_version_to_release_date_dict_certifi() -> None:  # ruff:ignore[D103]
     package = "certifi"
-    response = requests.get(
-        url=f"https://pypi.org/simple/{package}",
-        headers={"Accept": "application/vnd.pypi.simple.v1+json"},
-        timeout=30,
-    ).json()
+    response = PyPIClient().get_project(package)
 
     result = utils.make_version_to_release_date_dict(
         response,

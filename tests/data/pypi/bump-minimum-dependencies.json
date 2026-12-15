@@ -1,0 +1,11 @@
+{"name": "bump-minimum-dependencies", "files": [
+{"filename": "bump_minimum_dependencies-0.1.0b2-py3-none-any.whl", "upload-time": "2026-08-08T00:17:18.599617Z", "yanked": false},
+{"filename": "bump_minimum_dependencies-0.1.0b3-py3-none-any.whl", "upload-time": "2026-08-10T03:15:49.566446Z", "yanked": false},
+{"filename": "bump_minimum_dependencies-0.1.0-py3-none-any.whl", "upload-time": "2026-08-19T01:26:18.972583Z", "yanked": false},
+{"filename": "bump_minimum_dependencies-0.1.1-py3-none-any.whl", "upload-time": "2026-08-19T03:26:00.991605Z", "yanked": false},
+{"filename": "bump_minimum_dependencies-0.2.0-py3-none-any.whl", "upload-time": "2026-08-20T01:08:37.999050Z", "yanked": true},
+{"filename": "bump_minimum_dependencies-0.3.1-py3-none-any.whl", "upload-time": "2026-08-24T21:45:21.584358Z", "yanked": false},
+{"filename": "bump_minimum_dependencies-0.4.0-py3-none-any.whl", "upload-time": "2026-08-25T17:52:24.808890Z", "yanked": false},
+{"filename": "bump_minimum_dependencies-0.5.0-py3-none-any.whl", "upload-time": "2026-09-13T23:13:15.400393Z", "yanked": false},
+{"filename": "bump_minimum_dependencies-0.5.1-py3-none-any.whl", "upload-time": "2026-09-14T00:04:47.802648Z", "yanked": false}
+]}

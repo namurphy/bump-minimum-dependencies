@@ -93,3 +93,10 @@ def test_http_error_not_cached(monkeypatch: pytest.MonkeyPatch) -> None:  # ruff
         with pytest.raises(requests.HTTPError):
             client.release_dates("zope.interface")
     assert len(session.urls) == 2  # ruff:ignore[PLR2004]
+
+
+@pytest.mark.network
+def test_live_pypi() -> None:
+    """Test the client against PyPI itself."""
+    release_dates = PyPIClient().release_dates("bump-minimum-dependencies")
+    assert release_dates[Version("0.1.0")] == dt.date(2026, 8, 19)

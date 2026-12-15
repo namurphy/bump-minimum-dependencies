@@ -39,7 +39,7 @@ To skip nox for quick iteration: `uv run pytest tests/test_bump.py -k plasmapy`.
 
 ## Testing notes
 
-- Tests make live requests to PyPI, so they need network access. Time is pinned with `pytest-freezer` (`freezer.move_to(...)`), and the expected results depend on that date.
+- Tests don't make live requests to PyPI. An autouse fixture in `tests/conftest.py` answers PyPI Simple API requests from trimmed responses recorded in `tests/data/pypi/<normalized-name>.json`; run the tests with `RECORD_PYPI=1` to record new or updated responses (this needs network access). Tests marked `network` make live requests; deselect them with `-m "not network"`. Time is pinned with `pytest-freezer` (`freezer.move_to(...)`), and the expected results depend on that date and on the recorded responses.
 - `test_bumping_minimum_requirements` in `tests/test_bump.py` is parametrized over an explicit list of subdirectories of `tests/data/`, and each entry sets its own frozen date and `Inputs` keyword arguments. Each subdirectory has a `pyproject.toml` and a `pyproject.expected.toml` that must match exactly after the run, including any normalization by uv. By convention, the directory suffix is `<drop>_<cooldown>` months. The steps for adding a case are in `tests/data/README.md`. `tests/data/simple_pyproject/` is used by `tests/test_pyproject.py` instead.
 - pytest also runs with `--doctest-modules`, so docstring examples in `src/` are executed.
 

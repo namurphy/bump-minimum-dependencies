@@ -1,0 +1,15 @@
+{"name": "spacepy", "files": [
+{"filename": "spacepy-0.1.5.tar.gz", "upload-time": "2014-12-23T18:40:07.232597Z", "yanked": false},
+{"filename": "spacepy-0.1.6.tar.gz", "upload-time": "2016-09-08T16:41:58.576532Z", "yanked": false},
+{"filename": "spacepy-0.2.0-cp27-cp27m-win32.whl", "upload-time": "2019-06-22T15:38:42.107430Z", "yanked": false},
+{"filename": "spacepy-0.2.1.zip", "upload-time": "2019-10-02T22:15:33.623523Z", "yanked": false},
+{"filename": "spacepy-0.2.2-cp27-cp27m-win32.whl", "upload-time": "2020-12-29T17:26:07.962229Z", "yanked": false},
+{"filename": "spacepy-0.2.3-cp27-cp27m-win32.whl", "upload-time": "2021-10-30T23:45:39.161284Z", "yanked": false},
+{"filename": "spacepy-0.3.0-cp310-cp310-win_amd64.whl", "upload-time": "2022-04-27T23:38:09.683509Z", "yanked": false},
+{"filename": "spacepy-0.4.0-cp310-cp310-win_amd64.whl", "upload-time": "2022-09-07T15:20:03.865307Z", "yanked": false},
+{"filename": "spacepy-0.4.1-cp310-cp310-win_amd64.whl", "upload-time": "2022-09-15T19:46:21.700523Z", "yanked": false},
+{"filename": "spacepy-0.5.0-cp310-cp310-macosx_10_9_x86_64.whl", "upload-time": "2024-03-11T12:29:27.721738Z", "yanked": false},
+{"filename": "spacepy-0.6.0-cp310-cp310-macosx_10_9_x86_64.whl", "upload-time": "2024-04-26T10:53:24.766175Z", "yanked": false},
+{"filename": "spacepy-0.7.0-cp37-abi3-macosx_10_9_x86_64.whl", "upload-time": "2024-11-08T19:49:24.370690Z", "yanked": false},
+{"filename": "spacepy-0.8.0-cp37-abi3-macosx_10_9_x86_64.whl", "upload-time": "2026-12-12T01:14:15.614902Z", "yanked": false}
+]}

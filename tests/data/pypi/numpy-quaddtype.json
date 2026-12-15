@@ -1,0 +1,9 @@
+{"name": "numpy-quaddtype", "files": [
+{"filename": "numpy_quaddtype-0.0.1-cp310-cp310-macosx_11_0_arm64.whl", "upload-time": "2025-07-02T20:24:39.510405Z", "yanked": false},
+{"filename": "numpy_quaddtype-0.1.0-cp310-cp310-macosx_13_0_x86_64.whl", "upload-time": "2025-09-03T04:02:40.941760Z", "yanked": false},
+{"filename": "numpy_quaddtype-0.2.0-cp310-cp310-macosx_14_0_arm64.whl", "upload-time": "2025-09-12T11:45:43.117144Z", "yanked": false},
+{"filename": "numpy_quaddtype-0.2.1-cp310-cp310-macosx_14_0_arm64.whl", "upload-time": "2025-10-10T22:31:22.131677Z", "yanked": false},
+{"filename": "numpy_quaddtype-0.2.2-cp310-cp310-macosx_14_0_arm64.whl", "upload-time": "2025-10-13T15:37:25.214004Z", "yanked": false},
+{"filename": "numpy_quaddtype-1.0.0-cp311-cp311-macosx_14_0_arm64.whl", "upload-time": "2026-01-23T12:09:41.790006Z", "yanked": false},
+{"filename": "numpy_quaddtype-1.1.0-cp312-cp312-macosx_14_0_arm64.whl", "upload-time": "2026-11-25T09:08:59.918019Z", "yanked": false}
+]}

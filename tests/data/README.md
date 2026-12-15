@@ -26,3 +26,11 @@ cp pyproject.toml pyproject.expected.toml
 ```
 
 Add the test case to the parametrization for `test_bumping_minimum_requirements` in `tests/test_bump.py`, including the options to pass to it.
+
+Record the PyPI responses for any packages that don't have one in `tests/data/pypi/` yet. This needs network access:
+
+```shell
+RECORD_PYPI=1 uv run pytest tests/test_bump.py -k test_case_name
+```
+
+Then commit the new files in `tests/data/pypi/`. To refresh every recorded response, run the whole test suite with `RECORD_PYPI=1`; expected results may change if packages were released or yanked since they were recorded.
