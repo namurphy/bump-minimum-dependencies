@@ -335,6 +335,19 @@ def test_package_names_normalized(  # ruff:ignore[D103]
     assert bumper.get_new_requirements(requirements, bumper.inputs) == []
 
 
+def test_project_name_normalized(tmp_path: Path) -> None:
+    """Test that the project's own requirements are skipped, however spelled."""
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(
+        '[project]\nname = "foo.bar"\ndependencies = ["Foo_Bar[test]"]\n'
+        '[dependency-groups]\ntest = ["foo-bar[test]"]\n'
+    )
+    bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject))
+    assert bumper.project_dependencies_to_update == set()
+    requirements = bumper.pyproject.dependency_groups["test"]
+    assert bumper.get_new_requirements(requirements, bumper.inputs) == []
+
+
 DROP_DATE = dt.date(2024, 1, 1)
 COOLDOWN_DATE = dt.date(2025, 1, 1)
 

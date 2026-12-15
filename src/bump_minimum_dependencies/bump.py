@@ -586,7 +586,7 @@ class BumpMinimumDependencies:
             if _name_in(name, self.inputs.packages_to_skip):
                 continue
 
-            if requirement.name == self.project_name:
+            if self.project_name and _name_in(name, [self.project_name]):
                 continue
 
             if (
@@ -668,10 +668,7 @@ class BumpMinimumDependencies:
             if requirement.url:
                 continue
 
-            if (
-                self.project_name
-                and requirement.name.lower() == self.project_name.lower()
-            ):
+            if self.project_name and _name_in(name, [self.project_name]):
                 continue
 
             if (
