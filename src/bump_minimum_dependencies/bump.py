@@ -6,11 +6,14 @@ __all__ = [
     "combine_requirements",
     "get_new_requirement_for_package",
     "requirement_already_included",
+    "select_minimum_version",
 ]
 
+import datetime as dt
 import functools
 import shlex
 import subprocess
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
 import click
@@ -26,7 +29,6 @@ from bump_minimum_dependencies.logging import log_uv_command, logger, package_pr
 from bump_minimum_dependencies.pyproject import PyProject
 
 if TYPE_CHECKING:
-    import datetime as dt
     import pathlib
 
 
@@ -41,6 +43,276 @@ class BrokenSpecifierError(Exception):
     This is used when there is a `||` in the specifier set related to
     multiple `!=` specifiers.
     """
+
+
+_MANY_MICRO_RELEASES = 25
+
+
+def _minor_releases(
+    versions: Iterable[Version],
+    *,
+    prefix: str = "",
+) -> list[Version]:
+    """
+    Get the first release of each epoch/major/minor triple.
+
+    A minor series whose earliest release is a post-release is skipped.
+
+    Parameters
+    ----------
+    versions : iterable of `~packaging.version.Version`
+        Released versions of a package.
+
+    prefix : str, optional
+        A prefix for log messages, usually from
+        `~bump_minimum_dependencies.logging.package_prefix`.
+
+    Returns
+    -------
+    list of `~packaging.version.Version`
+        The first release of each minor series, sorted.
+
+    Examples
+    --------
+    >>> versions = [Version(v) for v in ["1.0.1", "1.0.2", "1.1.0", "1.1.3"]]
+    >>> _minor_releases(versions)
+    [<Version('1.0.1')>, <Version('1.1.0')>]
+    """
+    released_versions = sorted(versions)
+    epoch_major_minor_to_micros: dict[tuple[int, int, int], set[int]] = {}
+
+    for version in released_versions:
+        key = (version.epoch, version.major, version.minor)
+        if key not in epoch_major_minor_to_micros:
+            if version.post is not None:
+                logger.info(f"{prefix} Skipping post release: {version!s}")
+                continue
+            epoch_major_minor_to_micros[key] = {version.micro}
+        else:
+            epoch_major_minor_to_micros[key].add(version.micro)
+
+    result: list[Version] = []
+    for (epoch, major, minor), micros in epoch_major_minor_to_micros.items():
+        version = Version(f"{epoch}!{major}.{minor}.{min(micros)}")
+        if version in released_versions:
+            result.append(version)
+        else:
+            logger.debug(
+                f"{prefix} Reconstructed version {version} not found "
+                f"in released versions. Skipping.",
+            )
+
+    return sorted(result)
+
+
+def _last_release_before(
+    releases: Mapping[Version, dt.date],
+    date: dt.date,
+) -> Version:
+    """
+    Get the newest release made on or before a date.
+
+    Parameters
+    ----------
+    releases : mapping of `~packaging.version.Version` to `~datetime.date`
+        The release date of each version.
+
+    date : `~datetime.date`
+        The latest allowed release date.
+
+    Returns
+    -------
+    `~packaging.version.Version`
+        The newest version released on or before ``date``, or ``0`` if
+        there is none.
+
+    Examples
+    --------
+    >>> import datetime as dt
+    >>> releases = {
+    ...     Version("1.0"): dt.date(2020, 1, 1),
+    ...     Version("1.1"): dt.date(2021, 1, 1),
+    ... }
+    >>> _last_release_before(releases, dt.date(2020, 6, 1))
+    <Version('1.0')>
+    """
+    return max(
+        (version for version, release_date in releases.items() if release_date <= date),
+        default=Version("0"),
+    )
+
+
+def _adjust_micro(
+    minimum_minor_version: Version,
+    releases: Mapping[Version, dt.date],
+    drop_date: dt.date,
+    *,
+    prefix: str = "",
+) -> Version:
+    """
+    Bump the micro version of a minimum version when appropriate.
+
+    The minimum is raised to the last release on or before
+    ``drop_date`` when that release is newer and either its micro
+    version is at least 25 or the minimum version is pre-1.0 (with no
+    epoch).
+
+    Parameters
+    ----------
+    minimum_minor_version : `~packaging.version.Version`
+        The minimum version chosen from the minor releases.
+
+    releases : mapping of `~packaging.version.Version` to `~datetime.date`
+        The release date of each version.
+
+    drop_date : `~datetime.date`
+        Releases made before this date are dropped.
+
+    prefix : str, optional
+        A prefix for log messages.
+
+    Returns
+    -------
+    `~packaging.version.Version`
+        The adjusted minimum version.
+
+    Examples
+    --------
+    >>> import datetime as dt
+    >>> releases = {
+    ...     Version("0.3.0"): dt.date(2020, 1, 1),
+    ...     Version("0.3.4"): dt.date(2020, 6, 1),
+    ... }
+    >>> _adjust_micro(Version("0.3.0"), releases, dt.date(2021, 1, 1))
+    <Version('0.3.4')>
+    """
+    minimum_micro_version = _last_release_before(releases, drop_date)
+
+    if minimum_minor_version >= minimum_micro_version:
+        return minimum_minor_version
+
+    def log_switch(reason: str) -> None:
+        minor_date = releases[minimum_minor_version].isoformat()
+        micro_date = releases[minimum_micro_version].isoformat()
+        logger.info(
+            f"{prefix} Bumping micro version from "
+            f"{minimum_minor_version!s} ({minor_date}) to "
+            f"{minimum_micro_version!s} ({micro_date}) {reason}."
+        )
+
+    if minimum_micro_version.micro >= _MANY_MICRO_RELEASES:
+        log_switch("because of large number of micro releases")
+        return minimum_micro_version
+
+    if minimum_minor_version.major >= 1 or minimum_minor_version.epoch > 0:
+        return minimum_minor_version
+
+    log_switch("due to pre-1.0 release number")
+    return minimum_micro_version
+
+
+def select_minimum_version(
+    releases: Mapping[Version, dt.date],
+    *,
+    drop_date: dt.date,
+    cooldown_date: dt.date,
+    prefix: str = "",
+) -> Version:
+    """
+    Select the new minimum version of a package from its release dates.
+
+    The new minimum is the oldest minor release made on or after
+    ``drop_date`` and before ``cooldown_date``. When there is none, it
+    is the newest minor release made before ``drop_date``. When every
+    minor release was made on or after ``cooldown_date``, it is the
+    earliest release. Except in the last case, the micro version may
+    then be raised by `_adjust_micro`.
+
+    Parameters
+    ----------
+    releases : mapping of `~packaging.version.Version` to `~datetime.date`
+        The release date of each version, excluding prereleases and
+        yanked releases.
+
+    drop_date : `~datetime.date`
+        Minor releases made before this date are dropped when possible.
+
+    cooldown_date : `~datetime.date`
+        Minor releases made on or after this date are not chosen when
+        an older one is available.
+
+    prefix : str, optional
+        A prefix for log messages.
+
+    Returns
+    -------
+    `~packaging.version.Version`
+        The new minimum version.
+
+    Raises
+    ------
+    NoReleasesError
+        If no minor releases can be identified.
+
+    Examples
+    --------
+    >>> import datetime as dt
+    >>> releases = {
+    ...     Version("1.0"): dt.date(2020, 1, 1),
+    ...     Version("1.1"): dt.date(2021, 1, 1),
+    ...     Version("1.2"): dt.date(2022, 1, 1),
+    ... }
+    >>> select_minimum_version(
+    ...     releases,
+    ...     drop_date=dt.date(2020, 6, 1),
+    ...     cooldown_date=dt.date(2021, 6, 1),
+    ... )
+    <Version('1.1.0')>
+    """
+    minors = _minor_releases(releases, prefix=prefix)
+
+    if not minors:
+        msg = "No minor releases identified."
+        raise NoReleasesError(msg)
+
+    minors_in_window: list[Version] = []
+    minors_before_drop_date: list[Version] = []
+
+    for minor_release in minors:
+        release_date = releases[minor_release]
+        if drop_date <= release_date < cooldown_date:
+            minors_in_window.append(minor_release)
+        elif release_date < drop_date:
+            minors_before_drop_date.append(minor_release)
+
+    if not minors_in_window:
+        logger.debug(
+            f"{prefix} No supported releases after drop date and before cooldown date.",
+        )
+
+    if not minors_before_drop_date:
+        logger.debug(
+            f"{prefix} No releases prior to drop date ({drop_date.isoformat()}).",
+        )
+
+    if not minors_in_window and not minors_before_drop_date:
+        logger.debug(f"{prefix} First release is during the cooldown period.")
+        return min(releases)
+
+    new_minimum_version = min(
+        minors_in_window,
+        default=max(minors_before_drop_date, default=min(minors)),
+    )
+    new_minimum_version = _adjust_micro(
+        new_minimum_version, releases, drop_date, prefix=prefix
+    )
+
+    logger.info(
+        f"{prefix} New minimum version: {new_minimum_version!s} "
+        f"({releases[new_minimum_version].isoformat()})",
+    )
+
+    return new_minimum_version
 
 
 class BumpSinglePackage:
@@ -89,190 +361,46 @@ class BumpSinglePackage:
         return sorted(self.versions_to_release_dates)
 
     @functools.cached_property
-    def _epoch_major_minor_to_set_of_micro(
-        self,
-    ) -> dict[tuple[int, int, int], set[int]]:
-        """
-        Dictionary to help determine the lowest micro release of each
-        major minor pair.
-
-        Each key is a tuple containing the epoch, major, and minor
-        version numbers and the corresponding value is a set containing
-        the micro or patch version numbers.
-        """
-        epoch_major_minor_to_set_of_micro = {}
-
-        for version in self.released_versions:
-            epoch = version.epoch
-            major = version.major
-            minor = version.minor
-            micro = version.micro
-
-            if (epoch, major, minor) not in epoch_major_minor_to_set_of_micro:
-                if version.post is not None:
-                    logger.info(
-                        f"{self.prefix} Skipping post release: {version!s}",
-                    )
-                    continue
-                epoch_major_minor_to_set_of_micro[(epoch, major, minor)] = {micro}
-            else:
-                epoch_major_minor_to_set_of_micro[(epoch, major, minor)] |= {micro}
-
-        return epoch_major_minor_to_set_of_micro
-
-    @functools.cached_property
     def minor_releases(self) -> list[Version]:
         """The first release of each major/minor pair."""
-        minor_releases: list[Version] = []
-
-        for (
-            epoch,
-            major,
-            minor,
-        ), micros in self._epoch_major_minor_to_set_of_micro.items():
-            version_str = f"{epoch}!{major}.{minor}.{min(micros)}"
-            version = Version(version_str)
-            if version in self.released_versions:
-                minor_releases.append(version)
-            else:
-                logger.debug(
-                    f"{self.prefix} Reconstructed version {version} not found "
-                    f"in released versions. Skipping.",
-                )
-
-        return sorted(minor_releases)
+        return _minor_releases(self.versions_to_release_dates, prefix=self.prefix)
 
     @functools.cached_property
     def last_release_before_drop_date(self) -> Version:
         """Get the Version for the last release prior to the drop date."""
-        releases_before_drop_date: list[Version] = [
-            version
-            for version, release_date in self.versions_to_release_dates.items()
-            if release_date <= self.inputs.drop_date
-        ]
-
-        return max(releases_before_drop_date, default=Version("0"))
+        return _last_release_before(
+            self.versions_to_release_dates, self.inputs.drop_date
+        )
 
     def adjust_micro(self, minimum_minor_version: Version) -> Version:
         """
         Drop older micro releases when the major/minor release numbers
         are too low, in particular when there have been a large number
         of micro releases.
+
+        See `~bump_minimum_dependencies.bump._adjust_micro`.
         """
-        minimum_micro_version: Version = self.last_release_before_drop_date
-
-        if minimum_minor_version >= minimum_micro_version:
-            return minimum_minor_version
-
-        def log_switch(
-            minor_version: Version,
-            micro_version: Version,
-            reason: str,
-        ) -> None:
-            minor_date = self.versions_to_release_dates[minor_version].isoformat()
-            micro_date = self.versions_to_release_dates[micro_version].isoformat()
-            logger.info(
-                f"{self.prefix} Bumping micro version from "
-                f"{minor_version!s} ({minor_date}) to "
-                f"{micro_version!s} ({micro_date}) {reason}."
-            )
-
-        arbitrary_cutoff = 25
-        if minimum_micro_version.micro >= arbitrary_cutoff:
-            log_switch(
-                minor_version=minimum_minor_version,
-                micro_version=minimum_micro_version,
-                reason="because of large number of micro releases",
-            )
-            return minimum_micro_version
-
-        if minimum_minor_version.major >= 1 or minimum_minor_version.epoch > 0:
-            return minimum_minor_version
-
-        if minimum_minor_version.major < 1:
-            log_switch(
-                minor_version=minimum_minor_version,
-                micro_version=minimum_micro_version,
-                reason="due to pre-1.0 release number",
-            )
-            return minimum_micro_version
-
-        return minimum_minor_version
+        return _adjust_micro(
+            minimum_minor_version,
+            self.versions_to_release_dates,
+            self.inputs.drop_date,
+            prefix=self.prefix,
+        )
 
     def oldest_supported_release(self) -> str:
-        """Get the oldest supported release of the package."""
-        if not self.minor_releases:
-            msg = f"[{self.name}] No minor releases identified."
-            raise NoReleasesError(msg)
+        """
+        Get the oldest supported release of the package.
 
-        supported_minor_releases_after_drop_date_before_cooldown: list[Version] = []
-        minor_releases_before_drop_date: list[Version] = []
-
-        for minor_release in self.minor_releases:
-            try:
-                release_date: dt.date = self.versions_to_release_dates[minor_release]
-            except KeyError:
-                logger.debug(
-                    f"{self.prefix} Version {minor_release!s} "
-                    f"is not in the mapping from versions to release "
-                    f"dates, possibly due to non-standard versioning or "
-                    f"that the release was yanked or a prerelease. "
-                    f"Continuing.",
-                )
-                continue
-
-            if self.inputs.drop_date <= release_date < self.inputs.cooldown_date:
-                supported_minor_releases_after_drop_date_before_cooldown.append(
-                    minor_release
-                )
-            elif release_date < self.inputs.drop_date:
-                minor_releases_before_drop_date.append(minor_release)
-
-        if not supported_minor_releases_after_drop_date_before_cooldown:
-            logger.debug(
-                f"{self.prefix} "
-                f"No supported releases after drop date "
-                f"and before cooldown date.",
+        See `~bump_minimum_dependencies.bump.select_minimum_version`.
+        """
+        return utils.normalize_requirement_string(
+            select_minimum_version(
+                self.versions_to_release_dates,
+                drop_date=self.inputs.drop_date,
+                cooldown_date=self.inputs.cooldown_date,
+                prefix=self.prefix,
             )
-
-        if not minor_releases_before_drop_date:
-            logger.debug(
-                f"{self.prefix} "
-                f"No releases prior to drop date "
-                f"({self.inputs.drop_date.isoformat()}).",
-            )
-
-        # when a package's first release is during the cooldown period
-        if (
-            not supported_minor_releases_after_drop_date_before_cooldown
-            and not minor_releases_before_drop_date
-        ):
-            logger.debug(
-                f"{self.prefix} First release is during the cooldown period.",
-            )
-            return utils.normalize_requirement_string(min(self.released_versions))
-
-        new_minimum_version: Version = min(
-            supported_minor_releases_after_drop_date_before_cooldown,
-            default=max(
-                minor_releases_before_drop_date,
-                default=min(self.minor_releases),
-            ),
         )
-
-        new_minimum_version: Version = self.adjust_micro(new_minimum_version)
-
-        new_minimum_version_release_date: dt.date = self.versions_to_release_dates[
-            new_minimum_version
-        ]
-
-        logger.info(
-            f"{self.prefix} "
-            f"New minimum version: {new_minimum_version!s} "
-            f"({new_minimum_version_release_date.isoformat()})",
-        )
-
-        return utils.normalize_requirement_string(new_minimum_version)
 
 
 def combine_requirements(

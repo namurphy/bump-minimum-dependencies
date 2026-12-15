@@ -1,11 +1,13 @@
 """Test bump.py."""
 
+import datetime as dt
 import shutil
 import typing
 from pathlib import Path
 
 import pytest
 from _pytest.monkeypatch import MonkeyPatch
+from packaging.version import Version
 
 from bump_minimum_dependencies import bump
 from bump_minimum_dependencies.inputs import Inputs
@@ -309,3 +311,84 @@ def test_bumping_single_package(  # ruff:ignore[D103]
     package = bump.BumpSinglePackage(name=name, inputs=inputs)
     release = package.oldest_supported_release()
     assert str(release) == expected
+
+
+DROP_DATE = dt.date(2024, 1, 1)
+COOLDOWN_DATE = dt.date(2025, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("releases", "expected"),
+    [
+        pytest.param(
+            {
+                "1.0": "2022-06-01",
+                "1.1": "2023-06-01",
+                "1.2": "2024-06-01",
+                "1.3": "2025-06-01",
+            },
+            "1.2",
+            id="oldest minor between drop and cooldown",
+        ),
+        pytest.param(
+            {"1.0": "2022-06-01", "1.1": "2023-06-01", "1.2": "2025-06-01"},
+            "1.1",
+            id="newest minor before drop date",
+        ),
+        pytest.param(
+            {"1.0.1": "2025-02-01", "1.0.2": "2025-03-01", "1.1": "2025-06-01"},
+            "1.0.1",
+            id="all releases after cooldown date",
+        ),
+        pytest.param(
+            {"0.3.0": "2022-06-01", "0.3.5": "2023-12-01", "0.4.0": "2025-06-01"},
+            "0.3.5",
+            id="pre-1.0 micro bump",
+        ),
+        pytest.param(
+            {"1.3.0": "2022-06-01", "1.3.5": "2023-12-01", "1.4.0": "2025-06-01"},
+            "1.3.0",
+            id="post-1.0 keeps micro",
+        ),
+        pytest.param(
+            {"1.3.0": "2022-06-01", "1.3.25": "2023-12-01", "1.4.0": "2025-06-01"},
+            "1.3.25",
+            id="many micro releases",
+        ),
+        pytest.param(
+            {"1!0.1.0": "2022-06-01", "1!0.1.3": "2023-12-01", "1!0.2": "2025-06-01"},
+            "1!0.1.0",
+            id="epoch keeps micro",
+        ),
+        pytest.param(
+            {"1.0.post1": "2022-06-01", "1.1": "2023-06-01"},
+            "1.1",
+            id="minor starting with post release skipped",
+        ),
+        pytest.param(
+            {"1.0": "2022-06-01", "1.1": "2024-01-01"},
+            "1.1",
+            id="release on drop date is kept",
+        ),
+        pytest.param(
+            {"1.0": "2023-06-01", "1.1": "2025-01-01"},
+            "1.0",
+            id="release on cooldown date is in cooldown",
+        ),
+    ],
+)
+def test_select_minimum_version(releases: dict[str, str], expected: str) -> None:  # ruff:ignore[D103]
+    parsed = {Version(v): dt.date.fromisoformat(d) for v, d in releases.items()}
+    result = bump.select_minimum_version(
+        parsed,
+        drop_date=DROP_DATE,
+        cooldown_date=COOLDOWN_DATE,
+    )
+    assert result == Version(expected)
+
+
+def test_select_minimum_version_no_releases() -> None:  # ruff:ignore[D103]
+    with pytest.raises(bump.NoReleasesError):
+        bump.select_minimum_version(
+            {}, drop_date=DROP_DATE, cooldown_date=COOLDOWN_DATE
+        )
