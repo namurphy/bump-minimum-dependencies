@@ -62,6 +62,18 @@ def test_normalize_requirement_string(  # ruff:ignore[D103]
         ("pip-26.1.2-py3-none-any.whl", "pip", "26.1.2"),
         ("numba-0.49.1rc1.tar.gz", "numba", "0.49.1rc1"),
         ("certifi-2025.10.5.tar.gz", "certifi", "2025.10.5"),
+        (
+            "zope_interface-7.0.1-cp312-cp312-win_amd64.whl",
+            "zope.interface",
+            "7.0.1",
+        ),
+        ("zope_interface-7.2.tar.gz", "zope.interface", "7.2"),
+        ("zope.interface-6.0.tar.gz", "zope.interface", "6.0"),
+        ("zope.interface-3.6.1.tar.bz2", "zope.interface", "3.6.1"),
+        ("zope_interface-3.6.1.tar.bz2", "zope.interface", "3.6.1"),
+        ("ruamel.yaml-0.18.6-py3-none-any.whl", "ruamel.yaml", "0.18.6"),
+        ("Django-4.2.tar.gz", "django", "4.2"),
+        ("typing_extensions-4.12.2.tar.gz", "typing-extensions", "4.12.2"),
     ],
 )
 def test_version_from_pypi_filename(filename: str, package: str, version: str) -> None:  # ruff:ignore[D103]
