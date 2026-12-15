@@ -816,10 +816,6 @@ class BumpMinimumDependencies:
             skipped = self.inputs.groups_to_skip
             update_all = self.inputs.update_all_groups
             plural = "dependency groups"
-            # Keep the earlier behavior of ignoring --only-group when no
-            # dependency groups are defined.
-            if not defined:
-                return []
         else:
             defined = set(self.pyproject.optional_category_names)
             selected = self.inputs.extras_to_update

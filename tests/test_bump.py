@@ -452,6 +452,34 @@ def test_invalid_selection(kwargs: dict[str, typing.Any]) -> None:  # ruff:ignor
         bump.BumpMinimumDependencies(inputs)
 
 
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"only_group": ["docs"]}, "dependency groups are not defined: docs"),
+        ({"only_extra": ["test"]}, "extras are not defined: test"),
+    ],
+)
+def test_only_category_not_defined(  # ruff:ignore[D103]
+    tmp_path: Path,
+    kwargs: dict[str, typing.Any],
+    match: str,
+) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "example"\ndependencies = []\n')
+    with pytest.raises(bump.InvalidSelectionError, match=match):
+        bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject, **kwargs))
+
+
+def test_no_groups_or_extras(tmp_path: Path) -> None:
+    """Test that a project without groups or extras needs no options."""
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "example"\ndependencies = []\n')
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(pyproject_file=pyproject, skip_group=["docs"], skip_extra=["test"])
+    )
+    assert bumper.categories_to_update == [bump.Category()]
+
+
 def test_missing_pyproject(tmp_path: Path) -> None:  # ruff:ignore[D103]
     inputs = Inputs(pyproject_file=tmp_path / "pyproject.toml")
     with pytest.raises(FileNotFoundError, match="Cannot load"):
