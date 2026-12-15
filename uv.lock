@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -32,6 +32,7 @@ dependencies = [
     { name = "charset-normalizer" },
     { name = "click" },
     { name = "dep-logic" },
+    { name = "packaging" },
     { name = "requests" },
     { name = "rich" },
     { name = "uv" },
@@ -56,6 +57,7 @@ requires-dist = [
     { name = "charset-normalizer", specifier = "==3.3.2" },
     { name = "click", specifier = ">=8.4.2,<9" },
     { name = "dep-logic", specifier = ">=0.7.1" },
+    { name = "packaging", specifier = ">=24.2" },
     { name = "requests", specifier = ">=2.34.2" },
     { name = "rich", specifier = ">=15" },
     { name = "uv", specifier = ">=0.12.5" },
