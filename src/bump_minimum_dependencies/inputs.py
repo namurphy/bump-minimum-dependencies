@@ -9,6 +9,8 @@ import math
 from pathlib import Path
 from typing import Literal
 
+from packaging.utils import canonicalize_name
+
 DEFAULT_DROP_MONTHS = 24
 DEFAULT_COOLDOWN_MONTHS = 21
 
@@ -17,6 +19,10 @@ DAYS_PER_MONTH = 30.44
 
 def _make_lower_case_set(iterable: tuple[str, ...] | list[str]) -> set[str]:
     return {s.lower() for s in iterable}
+
+
+def _make_package_name_set(iterable: tuple[str, ...] | list[str]) -> set[str]:
+    return {canonicalize_name(s) for s in iterable}
 
 
 _VerbosityLiteral = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"]
@@ -57,8 +63,8 @@ class Inputs:
             skip_core or only_extra or only_group
         )
         self.verbosity: _VerbosityLiteral = verbosity
-        self.packages_to_skip: set[str] = _make_lower_case_set(skip_package)
-        self.packages_to_update: set[str] = _make_lower_case_set(only_package)
+        self.packages_to_skip: set[str] = _make_package_name_set(skip_package)
+        self.packages_to_update: set[str] = _make_package_name_set(only_package)
         self.extras_to_update: set[str] = _make_lower_case_set(only_extra)
         self.extras_to_skip: set[str] = _make_lower_case_set(skip_extra)
         self.groups_to_update: set[str] = _make_lower_case_set(only_group)

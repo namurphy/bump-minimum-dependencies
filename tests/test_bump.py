@@ -313,6 +313,28 @@ def test_bumping_single_package(  # ruff:ignore[D103]
     assert str(release) == expected
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"skip_package": ["typing-extensions"]},
+        {"skip_package": ["Typing.Extensions"]},
+        {"only_package": ["numpy"]},
+    ],
+)
+def test_package_names_normalized(  # ruff:ignore[D103]
+    tmp_path: Path,
+    kwargs: dict[str, typing.Any],
+) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(
+        '[project]\nname = "example"\ndependencies = ["Typing_Extensions>=4"]\n'
+    )
+    bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject, **kwargs))
+    assert bumper.project_dependencies_to_update == set()
+    requirements = bumper.pyproject.core_requirements
+    assert bumper.get_new_requirements(requirements, bumper.inputs) == []
+
+
 DROP_DATE = dt.date(2024, 1, 1)
 COOLDOWN_DATE = dt.date(2025, 1, 1)
 

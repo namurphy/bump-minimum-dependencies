@@ -22,6 +22,7 @@ import packaging.specifiers
 import requests
 from dep_logic.specifiers import parse_version_specifier
 from packaging.requirements import Requirement
+from packaging.utils import NormalizedName, canonicalize_name
 from packaging.version import Version
 
 from bump_minimum_dependencies import utils
@@ -323,6 +324,19 @@ def select_minimum_version(
     return new_minimum_version
 
 
+def _name_in(name: str, names: Iterable[str]) -> bool:
+    """
+    Return `True` if a package name matches any of ``names`` after
+    normalization as in PEP 503.
+
+    Examples
+    --------
+    >>> _name_in("Typing_Extensions", {"typing-extensions"})
+    True
+    """
+    return canonicalize_name(name) in {canonicalize_name(n) for n in names}
+
+
 class BumpSinglePackage:
     """
     A class used to bump minimum dependencies for a Python package.
@@ -557,7 +571,8 @@ class BumpMinimumDependencies:
 
         core_requirements_to_update: set[Requirement] = set()
         for requirement in all_requirements:
-            if requirement.name in self.inputs.packages_to_skip:
+            name = canonicalize_name(requirement.name)
+            if _name_in(name, self.inputs.packages_to_skip):
                 continue
 
             if requirement.name == self.project_name:
@@ -565,7 +580,7 @@ class BumpMinimumDependencies:
 
             if (
                 self.inputs.packages_to_update
-                and requirement.name not in self.inputs.packages_to_update
+                and name not in self.inputs.packages_to_update
             ):
                 continue
             core_requirements_to_update.add(requirement)
@@ -634,7 +649,8 @@ class BumpMinimumDependencies:
         # This method should be refactored to reduce complexity.
         dependencies_to_update: list[Requirement] = []
         for requirement in requirements:
-            if requirement.name.lower() in self.inputs.packages_to_skip:
+            name = canonicalize_name(requirement.name)
+            if _name_in(name, self.inputs.packages_to_skip):
                 continue
 
             # Skip bumping requirements like git+https://github.com/python-poetry/poetry-core.git"
@@ -649,7 +665,7 @@ class BumpMinimumDependencies:
 
             if (
                 self.inputs.packages_to_update
-                and requirement.name.lower() not in self.inputs.packages_to_update
+                and name not in self.inputs.packages_to_update
             ):
                 continue
 
@@ -661,14 +677,14 @@ class BumpMinimumDependencies:
                 f"{', '.join([str(requirement) for requirement in dependencies_to_update])}",
             )
 
-        packages_with_markers: list[str] = []
+        packages_with_markers: list[NormalizedName] = []
         for requirement in dependencies_to_update:
             if requirement.marker:
-                packages_with_markers.append(requirement.name.lower())  # ruff:ignore[PERF401]
+                packages_with_markers.append(canonicalize_name(requirement.name))  # ruff:ignore[PERF401]
 
         new_requirements: list[str] = []
         for requirement in dependencies_to_update:
-            if requirement.name.lower() in packages_with_markers:
+            if canonicalize_name(requirement.name) in packages_with_markers:
                 logger.debug(str(requirement), extra={"markup": True})
                 continue
 
