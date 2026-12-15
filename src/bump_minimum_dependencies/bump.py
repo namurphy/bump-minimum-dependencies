@@ -4,6 +4,7 @@ __all__ = [
     "BumpMinimumDependencies",
     "BumpReport",
     "BumpSinglePackage",
+    "Category",
     "InvalidSelectionError",
     "PlannedBump",
     "combine_requirements",
@@ -18,7 +19,7 @@ import functools
 import shlex
 import subprocess
 from collections.abc import Iterable, Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, Self
 
 import click
 import packaging.specifiers
@@ -513,6 +514,115 @@ def get_new_requirement_for_package(
     return new_requirement
 
 
+_CategoryKind = Literal["project", "group", "extra"]
+
+
+@dataclasses.dataclass(frozen=True)
+class Category:
+    """
+    A category of dependencies in ``pyproject.toml``.
+
+    Parameters
+    ----------
+    kind : ``"project"``, ``"group"``, or ``"extra"``
+        Whether the category is ``project.dependencies``, a dependency
+        group, or an optional dependencies category (extra).
+
+    name : str, optional
+        The name of the dependency group or extra. Required for those
+        kinds, and not allowed for ``"project"``.
+
+    Raises
+    ------
+    ValueError
+        If ``name`` is missing for a group or extra, or is given for
+        project dependencies.
+
+    Examples
+    --------
+    >>> Category("group", "docs").uv_flags
+    ['--group=docs']
+    >>> Category("extra", "test").description
+    "optional dependencies category 'test'"
+    """
+
+    kind: _CategoryKind = "project"
+    name: str | None = None
+
+    def __post_init__(self) -> None:
+        """Check that ``name`` is given exactly when it is needed."""
+        if (self.kind == "project") != (self.name is None):
+            msg = f"A {self.kind!r} category {'cannot' if self.kind == 'project' else 'must'} have a name."
+            raise ValueError(msg)
+
+    @classmethod
+    def from_options(
+        cls,
+        *,
+        group: str | None = None,
+        extra: str | None = None,
+    ) -> Self:
+        """
+        Make a category from ``--group`` or ``--optional`` style options.
+
+        Raises
+        ------
+        ValueError
+            If both ``group`` and ``extra`` are given.
+        """
+        if group and extra:
+            msg = "Cannot set both group and extra."
+            raise ValueError(msg)
+        if group:
+            return cls("group", group)
+        if extra:
+            return cls("extra", extra)
+        return cls()
+
+    @property
+    def label(self) -> str:
+        """A short label, like ``"group docs"``."""
+        return self.kind if self.name is None else f"{self.kind} {self.name}"
+
+    @property
+    def description(self) -> str:
+        """A description for log messages."""
+        if self.kind == "group":
+            return f"dependency group {self.name!r}"
+        if self.kind == "extra":
+            return f"optional dependencies category {self.name!r}"
+        return "project dependencies"
+
+    @property
+    def uv_flags(self) -> list[str]:
+        """The ``uv add`` options that select this category."""
+        if self.kind == "group":
+            return [f"--group={self.name}"]
+        if self.kind == "extra":
+            return [f"--optional={self.name}"]
+        return []
+
+    def requirements(self, pyproject: PyProject) -> set[Requirement]:
+        """
+        Get the requirements in this category.
+
+        Parameters
+        ----------
+        pyproject : `~bump_minimum_dependencies.pyproject.PyProject`
+            The ``pyproject.toml`` file to read.
+
+        Returns
+        -------
+        set of `~packaging.requirements.Requirement`
+            The parsed requirements.
+        """
+        if self.kind == "group":
+            return pyproject.dependency_groups[str(self.name)]
+        if self.kind == "extra":
+            return pyproject.optional_dependencies[str(self.name)]
+        return pyproject.core_requirements
+
+
 @dataclasses.dataclass(frozen=True)
 class PlannedBump:
     """
@@ -526,54 +636,26 @@ class PlannedBump:
     new_requirement : str
         The requirement to replace it with.
 
-    group : str, optional
-        The dependency group of the requirement.
-
-    extra : str, optional
-        The optional dependencies category (extra) of the requirement.
-
-    Raises
-    ------
-    ValueError
-        If both ``group`` and ``extra`` are given.
+    category : `Category`, optional
+        Where the requirement is. Defaults to project dependencies.
 
     Examples
     --------
-    >>> planned = PlannedBump(Requirement("numpy>=1.25"), "numpy>=2", group="dev")
+    >>> planned = PlannedBump(
+    ...     Requirement("numpy>=1.25"), "numpy>=2", Category("group", "dev")
+    ... )
     >>> planned.uv_command
     ['uv', 'add', '--frozen', '--group=dev', 'numpy>=2']
     """
 
     original: Requirement
     new_requirement: str
-    group: str | None = None
-    extra: str | None = None
-
-    def __post_init__(self) -> None:
-        """Check that at most one of ``group`` and ``extra`` is given."""
-        if self.group and self.extra:
-            msg = "Cannot set both group and extra in PlannedBump."
-            raise ValueError(msg)
-
-    @property
-    def category(self) -> str:
-        """A short description of where the requirement is."""
-        if self.group:
-            return f"group {self.group}"
-        if self.extra:
-            return f"extra {self.extra}"
-        return "project"
+    category: Category = Category()
 
     @property
     def uv_command(self) -> list[str]:
         """The ``uv add`` command that makes this update."""
-        if self.group:
-            flag = [f"--group={self.group}"]
-        elif self.extra:
-            flag = [f"--optional={self.extra}"]
-        else:
-            flag = []
-        return ["uv", "add", "--frozen", *flag, self.new_requirement]
+        return ["uv", "add", "--frozen", *self.category.uv_flags, self.new_requirement]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -620,7 +702,7 @@ class BumpReport:
             else:
                 status = "[green]updated[/green]"
             table.add_row(
-                planned.category,
+                planned.category.label,
                 planned.original.name,
                 escape(str(planned.original.specifier) or "any"),
                 escape(str(Requirement(planned.new_requirement).specifier)),
@@ -665,8 +747,7 @@ class BumpMinimumDependencies:
             raise FileNotFoundError(msg) from exc
 
         # Validate the selected groups and extras before making changes.
-        _ = self.groups_to_update
-        _ = self.extras_to_update
+        _ = self.categories_to_update
 
         first_message = (
             f"Bumping minimum dependencies for {inputs.pyproject_file.resolve()}"
@@ -719,58 +800,83 @@ class BumpMinimumDependencies:
 
         return core_requirements_to_update
 
+    def _select_names(self, kind: Literal["group", "extra"]) -> list[str]:
+        """
+        Get the names of the dependency groups or extras to update.
+
+        Raises
+        ------
+        InvalidSelectionError
+            If a name given to ``--only-<kind>`` is not defined, or is
+            also given to ``--skip-<kind>``.
+        """
+        if kind == "group":
+            defined = set(self.pyproject.dependency_group_names)
+            selected = self.inputs.groups_to_update
+            skipped = self.inputs.groups_to_skip
+            update_all = self.inputs.update_all_groups
+            plural = "dependency groups"
+            # Keep the earlier behavior of ignoring --only-group when no
+            # dependency groups are defined.
+            if not defined:
+                return []
+        else:
+            defined = set(self.pyproject.optional_category_names)
+            selected = self.inputs.extras_to_update
+            skipped = self.inputs.extras_to_skip
+            update_all = self.inputs.update_all_extras
+            plural = "extras"
+
+        if undefined := selected - defined:
+            msg = f"The following {plural} are not defined: {', '.join(sorted(undefined))}"
+            raise InvalidSelectionError(msg)
+
+        if duplicated := selected & skipped:
+            msg = (
+                f"The following {plural} cannot be given to both "
+                f"--only-{kind} and --skip-{kind}: {', '.join(sorted(duplicated))}"
+            )
+            raise InvalidSelectionError(msg)
+
+        return sorted(defined - skipped) if update_all else sorted(selected)
+
     @functools.cached_property
     def groups_to_update(self) -> list[str]:
         """Names of dependency groups to be updated if necessary."""
-        if not self.pyproject.dependency_groups:
-            return []
-
-        all_groups: set[str] = set(self.pyproject.dependency_group_names)
-
-        if undefined := self.inputs.groups_to_update - all_groups:
-            msg = (
-                f"The following dependency groups are undefined: {', '.join(undefined)}"
-            )
-            raise InvalidSelectionError(msg)
-
-        if duplicated := self.inputs.groups_to_update & self.inputs.groups_to_skip:
-            msg = (
-                f"The following dependency groups cannot be provided "
-                f"to both --group and --skip-group: {', '.join(duplicated)}"
-            )
-            raise InvalidSelectionError(msg)
-
-        if self.inputs.update_all_groups:
-            groups_to_update = sorted(all_groups - self.inputs.groups_to_skip)
-        else:
-            groups_to_update = sorted(self.inputs.groups_to_update)
-
-        return groups_to_update
+        return self._select_names("group")
 
     @functools.cached_property
     def extras_to_update(self) -> list[str]:
         """Names of categories of optional dependencies to be updated if necessary."""
-        all_extras: set[str] = set(self.pyproject.optional_category_names)
-        if undefined := self.inputs.extras_to_update - all_extras:
-            msg = f"The following extras are not defined: {', '.join(undefined)}"
-            raise InvalidSelectionError(msg)
+        return self._select_names("extra")
 
-        if duplicated := self.inputs.extras_to_update & self.inputs.extras_to_skip:
+    @functools.cached_property
+    def categories_to_update(self) -> list[Category]:
+        """
+        The categories of dependencies to update: project dependencies,
+        then dependency groups, then extras.
+
+        Raises
+        ------
+        InvalidSelectionError
+            If the selected groups or extras are invalid.
+        """
+        categories = [] if self.inputs.skip_project_dependencies else [Category()]
+        categories += [Category("group", group) for group in self.groups_to_update]
+        categories += [Category("extra", extra) for extra in self.extras_to_update]
+        return categories
+
+    def _requirements_for(self, category: Category) -> set[Requirement]:
+        """Get the requirements in a category, or none if they cannot be read."""
+        try:
+            return category.requirements(self.pyproject)
+        except (TypeError, AttributeError, KeyError):
             msg = (
-                "The following extras cannot be provided to both "
-                f"--extra and --skip-extra: {', '.join(duplicated)}"
+                f"Cannot read the {category.description} in "
+                f"{self.pyproject_file!s}; no updates made to them."
             )
-            raise InvalidSelectionError(msg)
-
-        if self.inputs.update_all_extras:
-            extras_to_update = sorted(all_extras - self.inputs.extras_to_skip)
-        else:
-            extras_to_update = sorted(self.inputs.extras_to_update)
-
-        if extras_to_update:
-            logger.debug(f"Extras to update: {', '.join(extras_to_update)}")
-
-        return extras_to_update
+            logger.warning(msg)
+            return set()
 
     def _should_update(self, requirement: Requirement) -> bool:
         """
@@ -837,10 +943,11 @@ class BumpMinimumDependencies:
         requirements: set[Requirement],
         inputs: Inputs,
         *,
-        group: str | None = None,
-        extra: str | None = None,
+        category: Category | None = None,
     ) -> list[PlannedBump]:
         """Plan the updates for the requirements of one category."""
+        if category is None:
+            category = Category()
         dependencies_to_update = [r for r in requirements if self._should_update(r)]
 
         if dependencies_to_update:
@@ -873,8 +980,7 @@ class BumpMinimumDependencies:
                 PlannedBump(
                     original=requirement,
                     new_requirement=new_requirement,
-                    group=group,
-                    extra=extra,
+                    category=category,
                 )
             )
 
@@ -891,45 +997,26 @@ class BumpMinimumDependencies:
             for planned in self._plan_requirements(requirements, inputs)
         ]
 
-    def plan_project_dependencies(self) -> list[PlannedBump]:
-        """Plan the updates to ``project.dependencies``."""
+    def plan_category(self, category: Category) -> list[PlannedBump]:
+        """
+        Plan the updates to one category of dependencies.
+
+        Parameters
+        ----------
+        category : `Category`
+            The category to plan updates for.
+
+        Returns
+        -------
+        list of `PlannedBump`
+            The planned updates.
+        """
+        logger.info(f"Planning updates for {category.description}.")
         planned = self._plan_requirements(
-            self.project_dependencies_to_update, self.inputs
+            self._requirements_for(category), self.inputs, category=category
         )
         if not planned:
-            logger.info("No updates for project dependencies.")
-        return planned
-
-    def plan_groups(self) -> list[PlannedBump]:
-        """Plan the updates to dependency groups."""
-        msg = (
-            "No dependency groups to update."
-            if not self.groups_to_update
-            else f"Dependency groups slated for updates: {shlex.join(self.groups_to_update)}"
-        )
-        logger.info(msg)
-
-        planned: list[PlannedBump] = []
-        for group in self.groups_to_update:
-            logger.info(f"Planning updates for dependency group {group!r}.")
-            planned_for_group = self._plan_requirements(
-                self.pyproject.dependency_groups[group], self.inputs, group=group
-            )
-            if not planned_for_group:
-                logger.info(f"No updates for dependency group {group!r}.")
-            planned.extend(planned_for_group)
-        return planned
-
-    def plan_extras(self) -> list[PlannedBump]:
-        """Plan the updates to optional dependencies (extras)."""
-        planned: list[PlannedBump] = []
-        for extra in self.extras_to_update:
-            planned_for_extra = self._plan_requirements(
-                self.pyproject.optional_dependencies[extra], self.inputs, extra=extra
-            )
-            if not planned_for_extra:
-                logger.info(f"No updates for optional dependencies category {extra!r}.")
-            planned.extend(planned_for_extra)
+            logger.info(f"No updates for {category.description}.")
         return planned
 
     def plan(self) -> list[PlannedBump]:
@@ -942,10 +1029,12 @@ class BumpMinimumDependencies:
             The updates for project dependencies, then dependency
             groups, then extras.
         """
+        labels = ", ".join(c.label for c in self.categories_to_update) or "none"
+        logger.info(f"Categories to update: {labels}")
         return [
-            *self.plan_project_dependencies(),
-            *self.plan_groups(),
-            *self.plan_extras(),
+            planned
+            for category in self.categories_to_update
+            for planned in self.plan_category(category)
         ]
 
     def apply(self, plan: list[PlannedBump]) -> list[PlannedBump]:
@@ -997,32 +1086,40 @@ class BumpMinimumDependencies:
         extra: str | None = None,
     ) -> None:
         """Run the uv add commands for bumping dependencies."""
-        if group and extra:
-            msg = "Cannot set both group and extra in run_uv_commands."
-            raise ValueError(msg)
+        category = Category.from_options(group=group, extra=extra)
         self.apply(
             [
                 PlannedBump(
                     original=Requirement(new_requirement),
                     new_requirement=new_requirement,
-                    group=group,
-                    extra=extra,
+                    category=category,
                 )
                 for new_requirement in new_requirements
             ]
         )
 
+    def _bump_kind(self, kind: _CategoryKind) -> None:
+        """Plan and make the updates to every category of one kind."""
+        self.apply(
+            [
+                planned
+                for category in self.categories_to_update
+                if category.kind == kind
+                for planned in self.plan_category(category)
+            ]
+        )
+
     def bump_project_dependencies(self) -> None:
         """Bump requirements in project.dependencies."""
-        self.apply(self.plan_project_dependencies())
+        self._bump_kind("project")
 
     def bump_groups(self) -> None:
         """Bump requirements in dependency groups."""
-        self.apply(self.plan_groups())
+        self._bump_kind("group")
 
     def bump_extras(self) -> None:
         """Bump requirements in optional dependencies (extras)."""
-        self.apply(self.plan_extras())
+        self._bump_kind("extra")
 
     def run(self) -> BumpReport:
         """

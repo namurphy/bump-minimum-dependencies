@@ -490,10 +490,14 @@ def test_plan(basic_bumper: bump.BumpMinimumDependencies) -> None:
     )
     assert len(plan) == 10  # ruff:ignore[PLR2004]
     assert plan[-2:] == [
-        bump.PlannedBump(Requirement("numpy>=1.22.4"), "numpy>=1.26", group="group"),
-        bump.PlannedBump(Requirement("numpy>=1.22.4"), "numpy>=1.26", extra="group"),
+        bump.PlannedBump(
+            Requirement("numpy>=1.22.4"), "numpy>=1.26", bump.Category("group", "group")
+        ),
+        bump.PlannedBump(
+            Requirement("numpy>=1.22.4"), "numpy>=1.26", bump.Category("extra", "group")
+        ),
     ]
-    assert {planned.category for planned in plan} == {
+    assert {planned.category.label for planned in plan} == {
         "project",
         "group group",
         "extra group",
@@ -528,7 +532,42 @@ def test_apply_reports_failures(
     assert ">=1.26" in text
 
 
-def test_planned_bump_group_and_extra() -> None:
-    """Test that a planned update cannot be in both a group and an extra."""
+@pytest.mark.parametrize(
+    ("kind", "name"),
+    [("project", "dev"), ("group", None), ("extra", None)],
+)
+def test_category_name_required(kind: typing.Any, name: str | None) -> None:  # ruff:ignore[ANN401]
+    """Test that groups and extras need a name, and project dependencies don't."""
+    with pytest.raises(ValueError, match="category"):
+        bump.Category(kind, name)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({}, bump.Category()),
+        ({"group": "docs"}, bump.Category("group", "docs")),
+        ({"extra": "test"}, bump.Category("extra", "test")),
+    ],
+)
+def test_category_from_options(  # ruff:ignore[D103]
+    kwargs: dict[str, str],
+    expected: bump.Category,
+) -> None:
+    assert bump.Category.from_options(**kwargs) == expected
+
+
+def test_category_from_options_group_and_extra() -> None:
+    """Test that a category cannot be both a group and an extra."""
     with pytest.raises(ValueError, match="both group and extra"):
-        bump.PlannedBump(Requirement("numpy"), "numpy>=2", group="a", extra="b")
+        bump.Category.from_options(group="a", extra="b")
+
+
+def test_categories_to_update() -> None:
+    """Test the order of the categories to update."""
+    bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=SIMPLE_PYPROJECT))
+    assert bumper.categories_to_update == [
+        bump.Category(),
+        bump.Category("group", "group"),
+        bump.Category("extra", "optional"),
+    ]
