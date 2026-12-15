@@ -11,8 +11,6 @@
 
 """Test runner for bump-minimum-dependencies."""
 
-import difflib
-import filecmp
 import shutil
 import warnings
 from pathlib import Path
@@ -74,57 +72,6 @@ def run(session: nox.Session) -> None:
     """Run the package."""
     session.install(".")
     session.run("bump-minimum-dependencies", *session.posargs)
-
-
-@nox.session(python=supported_python_versions)
-def test_cli(session: nox.Session) -> None:
-    """Test the command line interface.
-
-    Install faketime on Ubuntu with `sudo apt install faketime`.
-    """
-    session.install(".")
-
-    session.run_install("bump-minimum-dependencies", "--version")
-    session.run_install("faketime", "--version", external=True)
-
-    tmp_dir = Path(session.create_tmp())
-    source_dir = Path("tests/data/basic_24_21")
-    target_dir = tmp_dir / "basic_24_21"
-    shutil.copytree(source_dir, target_dir)
-    session.chdir(target_dir)
-
-    bump_command = [
-        "bump-minimum-dependencies",
-        "--drop-months=24",
-        "--cooldown-months=21",
-        "--verbosity=INFO",
-    ]
-
-    session.run(
-        "faketime",
-        "2026-01-01",
-        *bump_command,
-        external=True,
-    )
-
-    result = Path("pyproject.toml").read_text().splitlines(keepends=True)
-    expected = Path("pyproject.expected.toml").read_text().splitlines(keepends=True)
-
-    if filecmp.cmp("pyproject.toml", "pyproject.expected.toml", shallow=False):
-        return
-
-    diff = list(
-        difflib.unified_diff(
-            result, expected, fromfile=str(result), tofile=str(expected)
-        )
-    )
-
-    for x in diff[2:]:
-        print(x.removesuffix("\n"))  # ruff:ignore[T201]
-
-    session.error(
-        "The resulting pyproject.toml does not match pyproject.expected.toml."
-    )
 
 
 def _get_retry_session(

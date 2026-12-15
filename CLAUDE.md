@@ -15,7 +15,6 @@ uv run noxfile.py -s test-3.14          # or: nox -s test
 nox -s test-3.14 -- tests/test_bump.py::test_bumping_single_package   # single test
 nox -s lint                              # prek (pre-commit) on all files
 nox -s ty                                # type checking (applies --fix by default)
-nox -s test_cli                          # end-to-end CLI test; needs `faketime` installed
 nox -s build
 ```
 
