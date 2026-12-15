@@ -6,7 +6,7 @@ __all__ = [
     "version_from_pypi_filename",
 ]
 
-import datetime
+import datetime as dt
 
 from packaging.requirements import Requirement
 from packaging.version import InvalidVersion, Version
@@ -67,7 +67,7 @@ def make_version_to_release_date_dict(
     *,
     skip_prerelease: bool = True,
     skip_yanked: bool = True,
-) -> dict[Version, datetime.date]:
+) -> dict[Version, dt.date]:
     """
     Take a response from a requests query and create a dict that maps
     Version objects to date objects for when they were released.
@@ -75,7 +75,7 @@ def make_version_to_release_date_dict(
     Prereleases and yanked releases are excluded from the lists by
     default, as well as releases that use non-standard version specifiers.
     """
-    version_to_release_dates: dict[Version, datetime.date] = {}
+    version_to_release_dates: dict[Version, dt.date] = {}
 
     for file in response["files"]:
         version = version_from_pypi_filename(
@@ -93,7 +93,7 @@ def make_version_to_release_date_dict(
             continue
 
         date_string: str = file["upload-time"].split("T")[0]
-        release_date: datetime.date = datetime.datetime.strptime(  # ruff:ignore[DTZ007]
+        release_date: dt.date = dt.datetime.strptime(  # ruff:ignore[DTZ007]
             date_string,
             "%Y-%m-%d",
         ).date()

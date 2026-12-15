@@ -1,6 +1,6 @@
 """Test utils.py."""
 
-import datetime
+import datetime as dt
 
 import packaging.requirements
 import packaging.version
@@ -93,8 +93,8 @@ def test_make_version_to_release_date_dict_skip() -> None:  # ruff:ignore[D103]
 
     assert v010 in result
     assert v011 in result
-    assert result[v010] == datetime.date(2026, 8, 19)
-    assert result[v011] == datetime.date(2026, 8, 19)
+    assert result[v010] == dt.date(2026, 8, 19)
+    assert result[v011] == dt.date(2026, 8, 19)
     assert prerelease not in result
     assert yanked_release not in result
 
@@ -115,8 +115,8 @@ def test_make_version_to_release_date_dict_keep() -> None:  # ruff:ignore[D103]
     )
     assert prerelease in result
     assert yanked_release in result
-    assert result[prerelease] == datetime.date(2026, 8, 8)
-    assert result[yanked_release] == datetime.date(2026, 8, 20)
+    assert result[prerelease] == dt.date(2026, 8, 8)
+    assert result[yanked_release] == dt.date(2026, 8, 20)
 
 
 def test_make_version_to_release_date_dict_certifi() -> None:  # ruff:ignore[D103]

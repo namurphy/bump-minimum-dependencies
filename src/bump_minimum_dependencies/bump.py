@@ -8,7 +8,7 @@ __all__ = [
     "requirement_already_included",
 ]
 
-import datetime
+import datetime as dt
 import functools
 import shlex
 import subprocess
@@ -57,8 +57,8 @@ class BumpSinglePackage:
 
     def __init__(self, name: str, inputs: Inputs) -> None:
         self.name = name
-        self.today: datetime.date = datetime.datetime.now(tz=datetime.UTC).date()
-        self.versions_to_release_dates: dict[Version, datetime.date] = (
+        self.today: dt.date = dt.datetime.now(tz=dt.UTC).date()
+        self.versions_to_release_dates: dict[Version, dt.date] = (
             utils.make_version_to_release_date_dict(
                 response=self.response_from_pypi,
                 skip_yanked=True,
@@ -211,9 +211,7 @@ class BumpSinglePackage:
 
         for minor_release in self.minor_releases:
             try:
-                release_date: datetime.date = self.versions_to_release_dates[
-                    minor_release
-                ]
+                release_date: dt.date = self.versions_to_release_dates[minor_release]
             except KeyError:
                 logger.debug(
                     f"{self.prefix} Version {minor_release!s} "
@@ -265,9 +263,9 @@ class BumpSinglePackage:
 
         new_minimum_version: Version = self.adjust_micro(new_minimum_version)
 
-        new_minimum_version_release_date: datetime.date = (
-            self.versions_to_release_dates[new_minimum_version]
-        )
+        new_minimum_version_release_date: dt.date = self.versions_to_release_dates[
+            new_minimum_version
+        ]
 
         logger.info(
             f"{self.prefix} "

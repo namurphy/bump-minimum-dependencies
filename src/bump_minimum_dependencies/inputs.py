@@ -1,6 +1,6 @@
 """Define storage of the inputs."""
 
-import datetime
+import datetime as dt
 
 __all__ = ["DAYS_PER_MONTH", "DEFAULT_COOLDOWN_MONTHS", "DEFAULT_DROP_MONTHS", "Inputs"]
 
@@ -83,22 +83,20 @@ class Inputs:
         )
 
     @functools.cached_property
-    def today(self) -> datetime.date:
+    def today(self) -> dt.date:
         """The date for today in the UTC time zone."""
-        return datetime.datetime.now(tz=datetime.UTC).date()
+        return dt.datetime.now(tz=dt.UTC).date()
 
     @functools.cached_property
-    def drop_date(self) -> datetime.date:
+    def drop_date(self) -> dt.date:
         """The date drop_months before today."""
-        support_window = datetime.timedelta(
-            days=math.ceil(self.drop_months * DAYS_PER_MONTH)
-        )
+        support_window = dt.timedelta(days=math.ceil(self.drop_months * DAYS_PER_MONTH))
         return self.today - support_window
 
     @functools.cached_property
-    def cooldown_date(self) -> datetime.date:
+    def cooldown_date(self) -> dt.date:
         """The date cooldown_months before today."""
-        cooldown_period = datetime.timedelta(
+        cooldown_period = dt.timedelta(
             days=math.ceil(self.cooldown_months * DAYS_PER_MONTH)
         )
         return self.today - cooldown_period
