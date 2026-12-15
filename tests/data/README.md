@@ -3,8 +3,8 @@
 To add a test `pyproject.toml` called `test_case_name`, start from the top-level directory of the git repository and run:
 
 ```shell
-mkdir test_case_name
-cd test_case_name
+mkdir tests/data/test_case_name
+cd tests/data/test_case_name
 ```
 
 Create an isolated `pyproject.toml`:
