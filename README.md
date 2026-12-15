@@ -157,7 +157,7 @@ If you discover a bug, please [raise an issue] with a minimal reproducible examp
 - [hmaarrfk/nep29](https://github.com/hmaarrfk/nep29) — calculator tools for [NEP 29], a precursor to SPEC 0. `nep29` can be used to check the results of `bump-minimum-dependencies`, as in the following example (if uv is installed):
 
   ```shell
-  uvx --python=3.14 --with=setuptools nep29 --n_minor=1 --n_months=12 scipy
+  uvx --python=3.15 --with=setuptools nep29 --n_minor=1 --n_months=12 scipy
   ```
 
 [dep-logic]: https://github.com/pdm-project/dep-logic

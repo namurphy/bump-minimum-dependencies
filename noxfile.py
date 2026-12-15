@@ -25,7 +25,7 @@ nox.options.default_venv_backend = "uv"
 
 _HERE = Path(__file__).parent
 
-supported_python_versions: tuple[str, ...] = ("3.13", "3.14")
+supported_python_versions: tuple[str, ...] = ("3.13", "3.14", "3.15")
 maxpython: str = max(supported_python_versions)
 
 

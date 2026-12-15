@@ -11,8 +11,8 @@ A CLI (`bump-minimum-dependencies`, entry point `bump_minimum_dependencies.main:
 The checks are nox sessions (the CI matrix in `.github/workflows/ci.yml` runs the same ones). `noxfile.py` carries inline script metadata, so it can run without nox installed:
 
 ```shell
-uv run noxfile.py -s test-3.14          # or: nox -s test
-nox -s test-3.14 -- tests/test_bump.py::test_bumping_single_package   # single test
+uv run noxfile.py -s test-3.15          # or: nox -s test
+nox -s test-3.15 -- tests/test_bump.py::test_bumping_single_package   # single test
 nox -s lint                              # prek (pre-commit) on all files
 nox -s ty                                # type checking (applies --fix by default)
 nox -s build

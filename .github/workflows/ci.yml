@@ -36,6 +36,7 @@ jobs:
         include:
         - nox_session: test-3.13
         - nox_session: test-3.14
+        - nox_session: test-3.15
         - nox_session: ty
         - nox_session: lint
         - nox_session: build
