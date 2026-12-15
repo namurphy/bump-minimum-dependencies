@@ -14,7 +14,6 @@ from bump_minimum_dependencies.inputs import (
     DEFAULT_DROP_MONTHS,
     Inputs,
 )
-from bump_minimum_dependencies.logging import logger
 
 
 @click.command(
@@ -169,12 +168,6 @@ def main(  # ruff:ignore[PLR0913]
     "Groups" refers to dependency groups while "extras" refers to
     categories of optional dependencies.
     """
-    logger.setLevel(verbosity)
-
-    if only_group or only_extra:
-        no_extras = True
-        no_groups = True
-
     if cooldown_months > drop_months:
         cooldown_months_was_provided: bool = (
             ctx.get_parameter_source("cooldown_months") == ParameterSource.COMMANDLINE
@@ -204,7 +197,9 @@ def main(  # ruff:ignore[PLR0913]
         dry_run=dry_run,
     )
 
-    logger.debug(f"{inputs = !s}")
+    try:
+        bump_minimum_dependencies = bump.BumpMinimumDependencies(inputs=inputs)
+    except (FileNotFoundError, bump.InvalidSelectionError) as exc:
+        raise click.ClickException(str(exc)) from exc
 
-    bump_minimum_dependencies = bump.BumpMinimumDependencies(inputs=inputs)
     bump_minimum_dependencies.run()

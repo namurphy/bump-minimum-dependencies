@@ -40,3 +40,13 @@ def test_cli_end_to_end(
 
     assert result.exit_code == 0, result.output
     assert pyproject.read_text() == (data_dir / "pyproject.expected.toml").read_text()
+
+
+def test_cli_undefined_group() -> None:
+    """Test that the CLI reports an undefined dependency group."""
+    pyproject = Path(__file__).parent / "data" / "simple_pyproject" / "pyproject.toml"
+    result = CliRunner().invoke(
+        main, [f"--pyproject-file={pyproject}", "--only-group=undefined", "--dry-run"]
+    )
+    assert result.exit_code == 1
+    assert "undefined" in result.output

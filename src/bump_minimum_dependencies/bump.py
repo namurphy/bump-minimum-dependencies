@@ -3,6 +3,7 @@
 __all__ = [
     "BumpMinimumDependencies",
     "BumpSinglePackage",
+    "InvalidSelectionError",
     "combine_requirements",
     "get_new_requirement_for_package",
     "requirement_already_included",
@@ -34,6 +35,13 @@ if TYPE_CHECKING:
 
 class NoReleasesError(Exception):
     """When no releases of a package can be identified."""
+
+
+class InvalidSelectionError(ValueError):
+    """
+    When the selected dependency groups or extras are inconsistent
+    with `pyproject.toml` or with each other.
+    """
 
 
 class BrokenSpecifierError(Exception):
@@ -498,6 +506,7 @@ class BumpMinimumDependencies:
             inputs = Inputs()
 
         logger.setLevel(inputs.verbosity)
+        logger.debug(f"inputs = {inputs!s}")
 
         self.pyproject_file: str | pathlib.Path = inputs.pyproject_file
 
@@ -507,10 +516,11 @@ class BumpMinimumDependencies:
             self.pyproject: PyProject = PyProject(inputs.pyproject_file)
         except FileNotFoundError as exc:
             msg = f"Cannot load {inputs.pyproject_file}. Stopping."
-            raise click.ClickException(msg) from exc
+            raise FileNotFoundError(msg) from exc
 
-        if isinstance(self.project_name, str):
-            self.inputs.packages_to_skip.add(self.project_name)
+        # Validate the selected groups and extras before making changes.
+        _ = self.groups_to_update
+        _ = self.extras_to_update
 
         first_message = (
             f"Bumping minimum dependencies for {inputs.pyproject_file.resolve()}"
@@ -562,7 +572,7 @@ class BumpMinimumDependencies:
 
         return core_requirements_to_update
 
-    @property
+    @functools.cached_property
     def groups_to_update(self) -> list[str]:
         """Names of dependency groups to be updated if necessary."""
         if not self.pyproject.dependency_groups:
@@ -574,14 +584,14 @@ class BumpMinimumDependencies:
             msg = (
                 f"The following dependency groups are undefined: {', '.join(undefined)}"
             )
-            raise click.ClickException(msg)
+            raise InvalidSelectionError(msg)
 
         if duplicated := self.inputs.groups_to_update & self.inputs.groups_to_skip:
             msg = (
                 f"The following dependency groups cannot be provided "
                 f"to both --group and --skip-group: {', '.join(duplicated)}"
             )
-            raise click.ClickException(msg)
+            raise InvalidSelectionError(msg)
 
         if self.inputs.update_all_groups:
             groups_to_update = sorted(all_groups - self.inputs.groups_to_skip)
@@ -590,20 +600,20 @@ class BumpMinimumDependencies:
 
         return groups_to_update
 
-    @property
+    @functools.cached_property
     def extras_to_update(self) -> list[str]:
         """Names of categories of optional dependencies to be updated if necessary."""
         all_extras: set[str] = set(self.pyproject.optional_category_names)
         if undefined := self.inputs.extras_to_update - all_extras:
             msg = f"The following extras are not defined: {', '.join(undefined)}"
-            raise click.ClickException(msg)
+            raise InvalidSelectionError(msg)
 
         if duplicated := self.inputs.extras_to_update & self.inputs.extras_to_skip:
             msg = (
                 "The following extras cannot be provided to both "
                 f"--extra and --skip-extra: {', '.join(duplicated)}"
             )
-            raise click.ClickException(msg)
+            raise InvalidSelectionError(msg)
 
         if self.inputs.update_all_extras:
             extras_to_update = sorted(all_extras - self.inputs.extras_to_skip)
@@ -629,6 +639,12 @@ class BumpMinimumDependencies:
 
             # Skip bumping requirements like git+https://github.com/python-poetry/poetry-core.git"
             if requirement.url:
+                continue
+
+            if (
+                self.project_name
+                and requirement.name.lower() == self.project_name.lower()
+            ):
                 continue
 
             if (

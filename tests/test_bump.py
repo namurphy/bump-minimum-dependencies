@@ -392,3 +392,35 @@ def test_select_minimum_version_no_releases() -> None:  # ruff:ignore[D103]
         bump.select_minimum_version(
             {}, drop_date=DROP_DATE, cooldown_date=COOLDOWN_DATE
         )
+
+
+SIMPLE_PYPROJECT = (
+    Path(__file__).parent / "data" / "simple_pyproject" / "pyproject.toml"
+)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"only_group": ["undefined"]},
+        {"only_extra": ["undefined"]},
+        {"only_group": ["group"], "skip_group": ["group"]},
+        {"only_extra": ["optional"], "skip_extra": ["optional"]},
+    ],
+)
+def test_invalid_selection(kwargs: dict[str, typing.Any]) -> None:  # ruff:ignore[D103]
+    inputs = Inputs(pyproject_file=SIMPLE_PYPROJECT, **kwargs)
+    with pytest.raises(bump.InvalidSelectionError):
+        bump.BumpMinimumDependencies(inputs)
+
+
+def test_missing_pyproject(tmp_path: Path) -> None:  # ruff:ignore[D103]
+    inputs = Inputs(pyproject_file=tmp_path / "pyproject.toml")
+    with pytest.raises(FileNotFoundError, match="Cannot load"):
+        bump.BumpMinimumDependencies(inputs)
+
+
+def test_inputs_not_mutated() -> None:  # ruff:ignore[D103]
+    inputs = Inputs(pyproject_file=SIMPLE_PYPROJECT)
+    bump.BumpMinimumDependencies(inputs)
+    assert inputs.packages_to_skip == set()
