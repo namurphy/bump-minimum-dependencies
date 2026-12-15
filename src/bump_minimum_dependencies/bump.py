@@ -8,7 +8,6 @@ __all__ = [
     "requirement_already_included",
 ]
 
-import datetime as dt
 import functools
 import shlex
 import subprocess
@@ -27,6 +26,7 @@ from bump_minimum_dependencies.logging import log_uv_command, logger, package_pr
 from bump_minimum_dependencies.pyproject import PyProject
 
 if TYPE_CHECKING:
+    import datetime as dt
     import pathlib
 
 
@@ -57,7 +57,6 @@ class BumpSinglePackage:
 
     def __init__(self, name: str, inputs: Inputs) -> None:
         self.name = name
-        self.today: dt.date = dt.datetime.now(tz=dt.UTC).date()
         self.versions_to_release_dates: dict[Version, dt.date] = (
             utils.make_version_to_release_date_dict(
                 response=self.response_from_pypi,
