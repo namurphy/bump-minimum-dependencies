@@ -14,6 +14,7 @@ from bump_minimum_dependencies.inputs import (
     DEFAULT_DROP_MONTHS,
     Inputs,
 )
+from bump_minimum_dependencies.logging import configure_logging
 
 
 @click.command(
@@ -168,6 +169,8 @@ def main(  # ruff:ignore[PLR0913]
     "Groups" refers to dependency groups while "extras" refers to
     categories of optional dependencies.
     """
+    configure_logging(verbosity)
+
     if cooldown_months > drop_months:
         cooldown_months_was_provided: bool = (
             ctx.get_parameter_source("cooldown_months") == ParameterSource.COMMANDLINE

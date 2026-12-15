@@ -1,15 +1,12 @@
 """Define logger tools."""
 
-__all__ = ["logger", "package_prefix"]
+__all__ = ["configure_logging", "log_uv_command", "logger", "package_prefix"]
 
 import logging
-import os
-import sys
 
+from rich.highlighter import ReprHighlighter
 from rich.logging import RichHandler
-from rich.markup import escape
-
-during_testing = "pytest" in sys.modules or "PYTEST_CURRENT_TEST" in os.environ
+from rich.text import Text
 
 keywords: list[str] = [
     "Skipping.",
@@ -20,38 +17,61 @@ keywords: list[str] = [
     "Combined requirement:",
 ]
 
-if during_testing:
-    handler: logging.Handler = logging.NullHandler()
-else:
-    handler = RichHandler(
-        rich_tracebacks=False,
-        show_time=False,
-        markup=True,
-        keywords=keywords,
-        show_path=during_testing,
-    )
-
-logging.basicConfig(
-    format="%(message)s",
-    datefmt="[%X]",
-    handlers=[handler],
-)
-
 logger: logging.Logger = logging.getLogger("bump-minimum-dependencies")
+logger.addHandler(logging.NullHandler())
+
+
+class _Highlighter(ReprHighlighter):
+    """Highlight package prefixes and uv commands in log messages."""
+
+    def highlight(self, text: Text) -> None:
+        """Apply styles to ``text`` in place."""
+        super().highlight(text)
+        text.highlight_regex(r"^\[[^\]]+\]", "magenta")
+        text.highlight_regex(r"(?<=^Running: ).+", "bold")
+
+
+def configure_logging(verbosity: str | int = "WARNING") -> None:
+    """
+    Send log messages to the terminal using rich.
+
+    This is called by the command line tool. Importing the package does
+    not configure logging, so applications that use the package keep
+    control of their own logging configuration.
+
+    Parameters
+    ----------
+    verbosity : str or int, optional
+        The logging level, such as ``"DEBUG"`` or ``logging.INFO``.
+    """
+    logger.setLevel(verbosity)
+    if any(isinstance(handler, RichHandler) for handler in logger.handlers):
+        return
+    logger.addHandler(
+        RichHandler(
+            rich_tracebacks=False,
+            show_time=False,
+            show_path=False,
+            markup=False,
+            keywords=keywords,
+            highlighter=_Highlighter(),
+        )
+    )
 
 
 def package_prefix(package: str) -> str:
-    """Create a formatted prefix logger messages for a package."""
-    raw_prefix = f"[{package}]"
-    if during_testing:
-        return raw_prefix
-    return f"[magenta]{escape(raw_prefix)}[/magenta]"
+    """
+    Create a prefix for log messages about a package.
+
+    Examples
+    --------
+    >>> package_prefix("numpy")
+    '[numpy]'
+    """
+    return f"[{package}]"
 
 
 def log_uv_command(command: list[str]) -> None:
-    command_string = " ".join(command)
-    if during_testing:
-        msg = f"Running: {command_string}"
-    else:
-        msg = f"Running: [bold]{command_string}[/bold]"
+    """Log a uv command that is about to be run."""
+    msg = f"Running: {' '.join(command)}"
     logger.info(msg)

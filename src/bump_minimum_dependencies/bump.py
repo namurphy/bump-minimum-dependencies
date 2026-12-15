@@ -555,8 +555,8 @@ class BumpMinimumDependencies:
             f"with a cooldown date of {inputs.cooldown_date}."
         )
 
-        logger.info(first_message, extra={"markup": True})
-        logger.info(second_message, extra={"markup": True})
+        logger.info(first_message)
+        logger.info(second_message)
 
     @property
     def project_name(self) -> str | None:
@@ -577,7 +577,7 @@ class BumpMinimumDependencies:
                 f"{self.pyproject_file!r}; no updates to core project"
                 f"dependencies made."
             )
-            logger.warning(msg, extra={"markup": True})
+            logger.warning(msg)
             all_requirements = set()
 
         core_requirements_to_update: set[Requirement] = set()
@@ -693,7 +693,7 @@ class BumpMinimumDependencies:
         new_requirements: list[str] = []
         for requirement in dependencies_to_update:
             if canonicalize_name(requirement.name) in packages_with_markers:
-                logger.debug(str(requirement), extra={"markup": True})
+                logger.debug(str(requirement))
                 continue
 
             try:
@@ -731,7 +731,7 @@ class BumpMinimumDependencies:
             # for whatever reason, it should be skipped with a warning issued.
             except Exception as exc_info:  # ruff:ignore[BLE001]
                 msg = f"{package_prefix(requirement.name)} Unable to update requirement. Skipping."
-                logger.error(msg, exc_info=exc_info, extra={"markup": True})
+                logger.error(msg, exc_info=exc_info)
             else:
                 if not new_requirement:
                     continue
@@ -769,7 +769,7 @@ class BumpMinimumDependencies:
             clause = "project dependencies"
 
         if not new_requirements:
-            logger.info(f"No updates for {clause}.", extra={"markup": True})
+            logger.info(f"No updates for {clause}.")
             return
 
         # Run a separate `uv add` command for each requirement so that
