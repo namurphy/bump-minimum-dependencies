@@ -260,7 +260,13 @@ def _select_by_date(
     minors = _minor_releases(releases, prefix=prefix)
 
     if not minors:
-        msg = "No minor releases identified."
+        if not releases:
+            msg = "No releases to choose from."
+        else:
+            msg = (
+                f"No minor series could be identified from the {len(releases)} "
+                f"releases (newest {max(releases)!s})."
+            )
         raise NoReleasesError(msg)
 
     minors_in_window: list[Version] = []
@@ -552,6 +558,10 @@ class BumpSinglePackage:
 
     Raises
     ------
+    NoReleasesError
+        If the package has no releases other than prereleases and yanked
+        releases. The message says which of those it has.
+
     NoSupportedReleasesError
         If the package has releases, but none supports ``lowest_python``.
     """
@@ -570,6 +580,8 @@ class BumpSinglePackage:
         self.versions_to_release_dates: dict[Version, dt.date] = (
             self.client.release_dates(name)
         )
+        if not self.versions_to_release_dates:
+            raise NoReleasesError(self._no_releases_reason())
         self.inputs = inputs
         self.wheel_targets: Sequence[WheelTarget] | None = wheel_targets
         if lowest_python is not None:
@@ -611,6 +623,21 @@ class BumpSinglePackage:
             )
 
         return supported
+
+    def _no_releases_reason(self) -> str:
+        """Explain why the package has no releases to choose from."""
+        prereleases, yanked = self.client.excluded_versions(self.name)
+        if not prereleases and not yanked:
+            return "PyPI lists no releases of this package."
+        excluded = [
+            f"{kind}: {len(versions)}, newest {versions[-1]!s}"
+            for kind, versions in (("prereleases", prereleases), ("yanked", yanked))
+            if versions
+        ]
+        return (
+            "PyPI lists only prereleases and yanked releases, which are not "
+            f"considered ({'; '.join(excluded)})."
+        )
 
     @property
     def prefix(self) -> str:
@@ -1584,9 +1611,8 @@ class BumpMinimumDependencies:
                 wheel_targets=self._targets_for(requirement, self.wheel_targets),
                 lowest_python=self.lowest_python,
             )
-        except NoReleasesError:
-            msg = f"{prefix} No releases identified from PyPI. Skipping."
-            logger.warning(msg)
+        except NoReleasesError as exc:
+            logger.warning(f"{prefix} {exc} Skipping.")
         except NoSupportedReleasesError as exc:
             logger.warning(f"{prefix} {exc} Skipping.")
         except requests.HTTPError as exc:

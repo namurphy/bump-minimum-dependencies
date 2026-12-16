@@ -132,3 +132,15 @@ def test_live_pypi() -> None:
     """Test the client against PyPI itself."""
     release_dates = PyPIClient().release_dates("bump-minimum-dependencies")
     assert release_dates[Version("0.1.0")] == dt.date(2026, 8, 19)
+
+
+def test_excluded_versions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test that prereleases and yanked releases are listed."""
+    session = RecordingSession(monkeypatch)
+    client = PyPIClient(session=session.session)
+    assert client.excluded_versions("zope.interface") == (
+        [Version("7.1b1")],
+        [Version("7.1")],
+    )
+    client.release_dates("zope.interface")
+    assert len(session.urls) == 1

@@ -367,6 +367,82 @@ def test_select_minimum_version_no_releases() -> None:  # ruff:ignore[D103]
         )
 
 
+class _PageClient(PyPIClient):
+    """A client that returns a fixed project page."""
+
+    def __init__(self, filenames: dict[str, bool]) -> None:
+        super().__init__()
+        self.filenames = filenames
+
+    def get_project(self, name: str) -> dict[str, typing.Any]:
+        """Return a page with the given files, mapped to whether they are yanked."""
+        return {
+            "name": name,
+            "files": [
+                {
+                    "filename": filename,
+                    "upload-time": "2024-01-01T00:00:00Z",
+                    "yanked": yanked,
+                }
+                for filename, yanked in self.filenames.items()
+            ],
+        }
+
+
+@pytest.mark.parametrize(
+    ("filenames", "expected"),
+    [
+        pytest.param({}, "PyPI lists no releases of this package.", id="no files"),
+        pytest.param(
+            {"a-0.64b0.tar.gz": False, "a-0.65b0.tar.gz": False},
+            "PyPI lists only prereleases and yanked releases, which are not "
+            "considered (prereleases: 2, newest 0.65b0).",
+            id="prereleases",
+        ),
+        pytest.param(
+            {"a-1.0rc1.tar.gz": False, "a-1.0.tar.gz": True},
+            "PyPI lists only prereleases and yanked releases, which are not "
+            "considered (prereleases: 1, newest 1.0rc1; yanked: 1, newest 1.0).",
+            id="prereleases and yanked",
+        ),
+        pytest.param(
+            {"a-1.0.post1.tar.gz": False, "a-1.0.post2.tar.gz": False},
+            "No minor series could be identified from the 2 releases "
+            "(newest 1.0.post2).",
+            id="only post releases",
+        ),
+    ],
+)
+def test_no_releases_reason(  # ruff:ignore[D103]
+    filenames: dict[str, bool], expected: str
+) -> None:
+    client = _PageClient(filenames)
+    with pytest.raises(bump.NoReleasesError) as exc_info:
+        bump.BumpSinglePackage("a", Inputs(), client=client).oldest_supported_release()
+    assert str(exc_info.value) == expected
+
+
+def test_no_releases_warning(  # ruff:ignore[D103]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "b"\ndependencies = ["a>=0.64b0"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(Inputs())
+    bumper.client = _PageClient({"a-0.65b0.tar.gz": False})
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        assert bumper.plan() == []
+    assert caplog.messages == [
+        (
+            "[a] PyPI lists only prereleases and yanked releases, which are not "
+            "considered (prereleases: 1, newest 0.65b0). Skipping."
+        )
+    ]
+
+
 WHEEL_RELEASES = {
     # 1.0 is before the drop date
     "1.0.0": "2023-01-01",

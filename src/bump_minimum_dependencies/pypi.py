@@ -56,6 +56,9 @@ class PyPIClient:
         self._release_files: dict[
             NormalizedName, dict[Version, list[utils.ReleaseFile]]
         ] = {}
+        self._excluded_versions: dict[
+            NormalizedName, tuple[list[Version], list[Version]]
+        ] = {}
 
     def project_url(self, name: str) -> str:
         """
@@ -134,14 +137,63 @@ class PyPIClient:
         """
         key = canonicalize_name(name)
         if key not in self._release_files:
-            self._release_files[key] = utils.make_version_to_files_dict(
-                response=self.get_project(name),
+            response = self.get_project(name)
+            release_files = utils.make_version_to_files_dict(
+                response=response,
                 skip_yanked=True,
                 skip_prerelease=True,
             )
+            every_version = utils.make_version_to_files_dict(
+                response=response,
+                skip_yanked=False,
+                skip_prerelease=False,
+            )
+            self._excluded_versions[key] = (
+                sorted(v for v in every_version if v.is_prerelease),
+                sorted(
+                    v
+                    for v in every_version
+                    if not v.is_prerelease and v not in release_files
+                ),
+            )
+            self._release_files[key] = release_files
         return {
             version: list(files) for version, files in self._release_files[key].items()
         }
+
+    def excluded_versions(self, name: str) -> tuple[list[Version], list[Version]]:
+        """
+        Get the versions of a package that `release_files` leaves out.
+
+        This uses the same cache as `release_files`.
+
+        Parameters
+        ----------
+        name : str
+            The name of the package.
+
+        Returns
+        -------
+        prereleases : list of `~packaging.version.Version`
+            The prereleases, sorted, including yanked ones.
+
+        yanked : list of `~packaging.version.Version`
+            The other versions whose files are all yanked, sorted.
+
+        Raises
+        ------
+        requests.HTTPError
+            If the index returns an error status.
+
+        requests.exceptions.JSONDecodeError
+            If the response is not valid JSON.
+        """
+        self.release_files(name)
+        # A subclass that overrides release_files may not fill the cache.
+        prereleases, yanked = self._excluded_versions.get(
+            canonicalize_name(name), ([], [])
+        )
+        return list(prereleases), list(yanked)
 
     def release_dates(self, name: str) -> dict[Version, dt.date]:
         """
