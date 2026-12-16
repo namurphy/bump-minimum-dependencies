@@ -14,6 +14,7 @@ from bump_minimum_dependencies.wheels import (
     has_only_pure_wheels,
     lowest_python_version,
     missing_wheel_targets,
+    targets_for_marker,
     wheel_targets,
 )
 
@@ -203,3 +204,49 @@ def test_has_only_pure_wheels(  # ruff:ignore[D103]
     expected: bool,  # ruff:ignore[FBT001]
 ) -> None:
     assert has_only_pure_wheels(filenames) is expected
+
+
+@pytest.mark.parametrize(
+    ("marker", "expected"),
+    [
+        ('sys_platform == "win32"', ["CPython 3.13 on windows-amd64"]),
+        (
+            'platform_system != "Windows"',
+            ["CPython 3.13 on linux-x86_64", "CPython 3.13 on macos-arm64"],
+        ),
+        ('platform_machine == "AMD64"', ["CPython 3.13 on windows-amd64"]),
+        ('platform_machine == "arm64"', ["CPython 3.13 on macos-arm64"]),
+        (
+            'os_name == "posix" and python_version < "3.14"',
+            [
+                "CPython 3.13 on linux-x86_64",
+                "CPython 3.13 on macos-arm64",
+            ],
+        ),
+        (
+            'python_version >= "3.14"',
+            [
+                "CPython 3.14 on linux-x86_64",
+                "CPython 3.14 on macos-arm64",
+                "CPython 3.14 on windows-amd64",
+            ],
+        ),
+        (
+            'python_full_version >= "3.15.2" and sys_platform == "darwin"',
+            ["CPython 3.15 on macos-arm64"],
+        ),
+        ('python_version < "3.13"', []),
+        ('implementation_name == "pypy"', []),
+    ],
+)
+def test_targets_for_marker(marker: str, expected: list[str]) -> None:  # ruff:ignore[D103]
+    targets = wheel_targets(">=3.13")
+    assert [str(target) for target in targets_for_marker(targets, marker)] == expected
+
+
+def test_targets_for_marker_other_platforms() -> None:  # ruff:ignore[D103]
+    targets = wheel_targets(">=3.12", ["linux-aarch64", "macos-x86_64"])
+    assert [
+        str(target)
+        for target in targets_for_marker(targets, 'platform_machine == "aarch64"')
+    ] == ["CPython 3.12 on linux-aarch64"]

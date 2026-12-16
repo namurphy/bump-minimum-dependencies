@@ -24,7 +24,7 @@ import subprocess
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Literal, Self
+from typing import Literal, Self, TypedDict
 
 import click
 import packaging.specifiers
@@ -48,6 +48,7 @@ from bump_minimum_dependencies.wheels import (
     has_only_pure_wheels,
     lowest_python_version,
     missing_wheel_targets,
+    targets_for_marker,
     wheel_targets,
 )
 
@@ -968,6 +969,14 @@ class PlannedBump:
         not checked. An empty tuple means it has wheels for every
         platform checked.
 
+    unavailable_wheels : tuple of str, optional
+        The platforms among ``missing_wheels`` that no release of the
+        package has wheels for.
+
+    pure_python : bool, optional
+        Whether the newest release of the package has only pure-Python
+        wheels.
+
     Examples
     --------
     >>> planned = PlannedBump(
@@ -981,11 +990,21 @@ class PlannedBump:
     new_requirement: str
     category: Category = Category()
     missing_wheels: tuple[str, ...] | None = None
+    unavailable_wheels: tuple[str, ...] = ()
+    pure_python: bool = False
 
     @property
     def uv_command(self) -> list[str]:
         """The ``uv add`` command that makes this update."""
         return ["uv", "add", "--frozen", *self.category.uv_flags, self.new_requirement]
+
+
+class _WheelStatus(TypedDict, total=False):
+    """The wheel fields of `PlannedBump`, as keyword arguments."""
+
+    missing_wheels: tuple[str, ...] | None
+    unavailable_wheels: tuple[str, ...]
+    pure_python: bool
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1020,7 +1039,8 @@ class BumpReport:
             specifiers and whether it was made. When wheels were checked
             for any update, a "Wheels" column says whether the new
             minimum version has wheels, or which platforms it lacks
-            them for.
+            them for, separating those that no release has wheels for.
+            Pure-Python packages are marked as not needing wheels.
         """
         title = "Planned updates (dry run)" if self.dry_run else "Updates"
         table = Table(title=title)
@@ -1045,14 +1065,44 @@ class BumpReport:
                 escape(str(Requirement(planned.new_requirement).specifier)),
             ]
             if show_wheels:
-                cells.append(_wheels_cell(planned.missing_wheels))
+                cells.append(
+                    _wheels_cell(
+                        planned.missing_wheels,
+                        unavailable=planned.unavailable_wheels,
+                        pure_python=planned.pure_python,
+                    )
+                )
             table.add_row(*cells, status)
         return table
 
 
-def _wheels_cell(missing_wheels: tuple[str, ...] | None) -> str:
+def _wheels_cell(
+    missing_wheels: tuple[str, ...] | None,
+    *,
+    unavailable: tuple[str, ...] = (),
+    pure_python: bool = False,
+) -> str:
     """
     Describe the wheels of a new minimum version for the summary table.
+
+    Parameters
+    ----------
+    missing_wheels : tuple of str or `None`
+        The platforms that the new minimum version has no wheels for,
+        or `None` if wheels were not checked.
+
+    unavailable : tuple of str, optional
+        The platforms among ``missing_wheels`` that no release has
+        wheels for.
+
+    pure_python : bool, optional
+        Whether the newest release has only pure-Python wheels, so
+        that wheels are not needed.
+
+    Returns
+    -------
+    str
+        The cell, with rich markup.
 
     Examples
     --------
@@ -1060,12 +1110,23 @@ def _wheels_cell(missing_wheels: tuple[str, ...] | None) -> str:
     'yes'
     >>> _wheels_cell(("linux-x86_64", "macos-arm64"))
     '[yellow]none for linux-x86_64, macos-arm64[/yellow]'
+    >>> _wheels_cell(("linux-x86_64", "windows-amd64"), unavailable=("windows-amd64",))
+    '[yellow]none for linux-x86_64[/yellow]; [dim]no release has any for windows-amd64[/dim]'
+    >>> _wheels_cell(("linux-x86_64",), pure_python=True)
+    '[dim]not needed (pure Python)[/dim]'
     """
     if missing_wheels is None:
         return ""
     if not missing_wheels:
         return "yes"
-    return f"[yellow]none for {', '.join(missing_wheels)}[/yellow]"
+    if pure_python:
+        return "[dim]not needed (pure Python)[/dim]"
+    parts = []
+    if available := [p for p in missing_wheels if p not in unavailable]:
+        parts.append(f"[yellow]none for {', '.join(available)}[/yellow]")
+    if never := [p for p in missing_wheels if p in unavailable]:
+        parts.append(f"[dim]no release has any for {', '.join(never)}[/dim]")
+    return "; ".join(parts)
 
 
 class BumpMinimumDependencies:
@@ -1366,7 +1427,7 @@ class BumpMinimumDependencies:
                 requirement=requirement,
                 inputs=inputs,
                 client=self.client,
-                wheel_targets=self.wheel_targets,
+                wheel_targets=self._targets_for(requirement, self.wheel_targets),
                 lowest_python=self.lowest_python,
             )
         except NoReleasesError:
@@ -1398,6 +1459,25 @@ class BumpMinimumDependencies:
             msg = f"{prefix} Unable to update requirement. Skipping."
             logger.error(msg, exc_info=exc_info)
         return None
+
+    @staticmethod
+    def _targets_for(
+        requirement: Requirement, targets: list[WheelTarget] | None
+    ) -> list[WheelTarget] | None:
+        """
+        Get the wheel targets for a requirement: those that its marker, if
+        any, allows, with the lowest Python version it allows on each.
+        """
+        if targets is None or requirement.marker is None:
+            return targets
+        kept = targets_for_marker(targets, requirement.marker)
+        if kept != targets:
+            described = ", ".join(str(target) for target in kept) or "no target"
+            logger.debug(
+                f"{package_prefix(requirement.name)} The marker "
+                f"{requirement.marker!s} limits wheel targets to {described}."
+            )
+        return kept
 
     def _plan_requirements(
         self,
@@ -1449,7 +1529,7 @@ class BumpMinimumDependencies:
                     original=requirement,
                     new_requirement=new_requirement,
                     category=category,
-                    missing_wheels=self._missing_wheels(new_requirement),
+                    **self._wheel_status(new_requirement),
                 )
             )
 
@@ -1470,26 +1550,41 @@ class BumpMinimumDependencies:
         except ValueError:
             return None
 
-    def _missing_wheels(self, new_requirement: str) -> tuple[str, ...] | None:
+    def _wheel_status(self, new_requirement: str) -> _WheelStatus:
         """
-        Get the platforms that the lowest release allowed by a new
-        requirement has no wheels for, or `None` if this is not known.
+        Describe the wheels of the lowest release allowed by a new
+        requirement, as keyword arguments for `PlannedBump`.
+
+        ``missing_wheels`` is the platforms that release has no wheels
+        for, or `None` if this is not known. ``unavailable_wheels`` is
+        those of them that no release has wheels for, and
+        ``pure_python`` says whether the newest release has only
+        pure-Python wheels. Only the targets that the requirement's
+        marker allows are checked.
         """
-        targets = self._report_wheel_targets
-        if targets is None:
-            return None
         requirement = Requirement(new_requirement)
+        targets = self._targets_for(requirement, self._report_wheel_targets)
+        if not targets:
+            return {}
         try:
             files = self.client.release_files(requirement.name)
         except (requests.RequestException, ValueError):
-            return None
+            return {}
         allowed = sorted(v for v in files if requirement.specifier.contains(v))
         if not allowed:
-            return None
-        return tuple(
-            target.platform
-            for target in missing_wheel_targets(files[allowed[0]], targets)
-        )
+            return {}
+        missing = missing_wheel_targets(files[allowed[0]], targets)
+        with_wheels: set[WheelTarget] = set()
+        for release_files in files.values():
+            with_wheels.update(
+                set(targets) - set(missing_wheel_targets(release_files, targets))
+            )
+        unavailable = [target for target in missing if target not in with_wheels]
+        return {
+            "missing_wheels": tuple(target.platform for target in missing),
+            "unavailable_wheels": tuple(target.platform for target in unavailable),
+            "pure_python": has_only_pure_wheels(files[max(files)]),
+        }
 
     def get_new_requirements(
         self,

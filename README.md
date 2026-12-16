@@ -178,7 +178,7 @@ bump-minimum-dependencies --require-wheels
   - Packages whose newest release has only pure-Python wheels, since building a pure-Python package from its sdist needs no compilers. Only the newest release decides this, because the tool can't tell whether an sdist is pure Python. This assumes that old sdists still build: an old release is built with the newest version of its build backend unless its sdist pins one, so it can fail to build when the backend has since dropped a feature that its `setup.py` uses. A package whose newest release has only an sdist, while some older releases had wheels, is checked, so its minimum may be raised to a release with wheels.
   - Platforms that no release of a package has wheels for. For a package that has never published Windows wheels, only Linux and macOS are checked, and a package that has only ever published sdists is not checked at all. A warning names the platforms that are not checked.
 
-- When `project.requires-python` is set, the summary table printed after a run has a "Wheels" column. It says whether each new minimum version has wheels for the lowest Python version allowed by `project.requires-python` on Linux (x86-64), macOS (Apple silicon), and Windows (x86-64), or on the platforms given by `--wheel-platform`, and if not, which platforms it has none for. This is for information only, and doesn't change which versions are chosen.
+- When `project.requires-python` is set, the summary table printed after a run has a "Wheels" column. It says whether each new minimum version has wheels for the lowest Python version allowed by `project.requires-python` on Linux (x86-64), macOS (Apple silicon), and Windows (x86-64), or on the platforms given by `--wheel-platform`, and if not, which platforms it has none for. Platforms that no release of the package has wheels for are listed separately, and a pure-Python package (whose newest release has only pure-Python wheels) is marked as not needing them. This is for information only, and doesn't change which versions are chosen.
 
 ## Limitations and caveats
 
@@ -190,7 +190,7 @@ bump-minimum-dependencies --require-wheels
 
 - Requirements that use `==`, `~=`, or multiple `!=` comparisons or non-standard [version specifiers] might not be updated.
 
-- This tool does not update `build-system.requires`. Requirements with markers (such as `'setuptools; python_version > "3.11"'`) are only updated with `--bump-markers`, and only when the package has one requirement in that category. uv may then rewrite the marker into an equivalent form, such as `platform_system == "Windows"` into `sys_platform == 'win32'`.
+- This tool does not update `build-system.requires`. Requirements with markers (such as `'setuptools; python_version > "3.11"'`) are only updated with `--bump-markers`, and only when the package has one requirement in that category. uv may then rewrite the marker into an equivalent form, such as `platform_system == "Windows"` into `sys_platform == 'win32'`. For such a requirement, `--require-wheels` and the "Wheels" column check only the platforms that the marker allows, with the lowest Python version that it allows on each: for example, only Windows for `sys_platform == "win32"`.
 
 ## Feature requests and bug reports
 

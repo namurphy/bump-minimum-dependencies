@@ -75,6 +75,18 @@ def test_table_wheels_column() -> None:  # ruff:ignore[D103]
                 Requirement("scipy>=1.10"), "scipy>=1.14", missing_wheels=()
             ),
             bump.PlannedBump(Requirement("rich>=13"), "rich>=14"),
+            bump.PlannedBump(
+                Requirement("attrs>=22"),
+                "attrs>=24",
+                missing_wheels=("linux-x86_64",),
+                pure_python=True,
+            ),
+            bump.PlannedBump(
+                Requirement("uvloop>=0.17"),
+                "uvloop>=0.19",
+                missing_wheels=("linux-x86_64", "windows-amd64"),
+                unavailable_wheels=("windows-amd64",),
+            ),
         ),
         dry_run=True,
     )
@@ -82,3 +94,27 @@ def test_table_wheels_column() -> None:  # ruff:ignore[D103]
     assert any("Wheels" in line for line in lines)
     assert any("numpy" in line and "none for macos-arm64" in line for line in lines)
     assert any("scipy" in line and "yes" in line for line in lines)
+    assert any("attrs" in line and "not needed (pure Python)" in line for line in lines)
+    assert any(
+        "uvloop" in line
+        and "none for linux-x86_64; no release has any for windows-amd64" in line
+        for line in lines
+    )
+
+
+def test_plan_reports_missing_wheels_for_marker(  # ruff:ignore[D103]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    # numpy 2.0 has no wheels for Python 3.13, but only Linux is reported,
+    # since the marker allows no other platform.
+    freezer.move_to("2026-06-15")
+    (tmp_path / "pyproject.toml").write_text(
+        PYPROJECT.format(requires_python='requires-python = ">=3.13"').replace(
+            '"numpy>=1.22.4"', """'numpy>=1.22.4; sys_platform == "linux"'"""
+        )
+    )
+    monkeypatch.chdir(tmp_path)
+    plan = bump.BumpMinimumDependencies(Inputs(bump_markers=True)).plan()
+    assert [planned.missing_wheels for planned in plan] == [("linux-x86_64",)]

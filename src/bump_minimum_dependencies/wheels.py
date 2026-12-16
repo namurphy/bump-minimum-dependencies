@@ -9,13 +9,16 @@ __all__ = [
     "has_only_pure_wheels",
     "lowest_python_version",
     "missing_wheel_targets",
+    "targets_for_marker",
     "wheel_targets",
 ]
 
+import dataclasses
 import functools
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from packaging.markers import Marker
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.tags import Tag, compatible_tags, cpython_tags, mac_platforms
 from packaging.utils import InvalidWheelFilename, parse_wheel_filename
@@ -427,3 +430,106 @@ def has_compatible_wheel(
     False
     """
     return not missing_wheel_targets(files, targets)
+
+
+# The values of environment markers on each operating system that
+# platforms in PLATFORMS are named after: sys_platform, platform_system
+# and os_name.
+_MARKER_SYSTEMS = {
+    "linux": ("linux", "Linux", "posix"),
+    "macos": ("darwin", "Darwin", "posix"),
+    "windows": ("win32", "Windows", "nt"),
+}
+
+
+def _marker_environment(
+    python_version: tuple[int, int, int], platform: str
+) -> dict[str, str]:
+    """
+    Get the values of environment markers for CPython on a named
+    platform.
+
+    The operating system is the part of ``platform`` before the first
+    hyphen, and the machine is the part after the last one.
+
+    Examples
+    --------
+    >>> env = _marker_environment((3, 13, 0), "windows-amd64")
+    >>> env["sys_platform"], env["platform_machine"], env["python_version"]
+    ('win32', 'AMD64', '3.13')
+    """
+    system = platform.split("-", maxsplit=1)[0]
+    machine = platform.rsplit("-", maxsplit=1)[-1]
+    sys_platform, platform_system, os_name = _MARKER_SYSTEMS[system]
+    full_version = ".".join(str(n) for n in python_version)
+    return {
+        "implementation_name": "cpython",
+        "implementation_version": full_version,
+        "os_name": os_name,
+        # Windows reports the machine in upper case, such as AMD64.
+        "platform_machine": machine.upper() if system == "windows" else machine,
+        "platform_python_implementation": "CPython",
+        "platform_release": "",
+        "platform_system": platform_system,
+        "platform_version": "",
+        "python_full_version": full_version,
+        "python_version": f"{python_version[0]}.{python_version[1]}",
+        "sys_platform": sys_platform,
+    }
+
+
+def targets_for_marker(
+    targets: Iterable[WheelTarget], marker: Marker | str
+) -> list[WheelTarget]:
+    """
+    Get the targets that a requirement with an environment marker is
+    installed on.
+
+    A target is kept when the marker allows its platform. Its Python
+    version is raised to the lowest minor version that the marker
+    allows on that platform, such as 3.14 for
+    ``python_version >= "3.14"``.
+
+    Parameters
+    ----------
+    targets : iterable of `WheelTarget`
+        The targets for a requirement without a marker.
+
+    marker : `~packaging.markers.Marker` or str
+        The requirement's environment marker.
+
+    Returns
+    -------
+    list of `WheelTarget`
+        The targets that the marker allows, in the order given. It is
+        empty when the marker allows none of them.
+
+    Examples
+    --------
+    >>> targets = wheel_targets(">=3.13")
+    >>> [str(t) for t in targets_for_marker(targets, 'sys_platform == "win32"')]
+    ['CPython 3.13 on windows-amd64']
+    >>> [str(t) for t in targets_for_marker(targets[:1], 'python_version >= "3.14"')]
+    ['CPython 3.14 on linux-x86_64']
+    """
+    marker = Marker(str(marker))
+    text = str(marker)
+    # Only try other Python versions when the marker can depend on them.
+    depends_on_minor = "python_version" in text or "_full_version" in text
+    depends_on_micro = "python_full_version" in text or "implementation_version" in text
+    micros = range(_MAX_MICRO + 1) if depends_on_micro else range(1)
+
+    kept: list[WheelTarget] = []
+    for target in targets:
+        major, lowest_minor = target.python_version
+        last_minor = _MAX_PYTHON3_MINOR if depends_on_minor else lowest_minor
+        for minor in range(lowest_minor, last_minor + 1):
+            if any(
+                marker.evaluate(
+                    _marker_environment((major, minor, micro), target.platform)
+                )
+                for micro in micros
+            ):
+                kept.append(dataclasses.replace(target, python_version=(major, minor)))
+                break
+    return kept
