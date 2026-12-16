@@ -1975,10 +1975,13 @@ def test_multiple_entries(
 
     added = {command[-1] for command in fake_uv.commands if command[1] == "add"}
     assert added == {"plasmapy>=2024.2"}
-    assert {(p.category.label, p.original.name) for p in report.failed} == {
-        ("project", "requests"),
-        ("group group", "numpy"),
-    }
+    # One row per package, for its entries combined.
+    assert [
+        (p.category.label, str(p.original), p.new_requirement) for p in report.failed
+    ] == [
+        ("project", "requests!=2.20.0,>=2.19.1", "requests>=2.31"),
+        ("group group", "numpy>=1.22.4", "numpy>=1.26"),
+    ]
     assert set(report.failure_reasons.values()) == {
         (
             "2 entries in the project dependencies, which uv add cannot update; "

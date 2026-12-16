@@ -2003,10 +2003,10 @@ class BumpMinimumDependencies:
         )
 
         planned: list[PlannedBump] = []
-        problems: dict[NormalizedName, str] = {}
+        reported: set[NormalizedName] = set()
         for requirement in dependencies_to_update:
             name = canonicalize_name(requirement.name)
-            if name in packages_with_markers:
+            if name in packages_with_markers or name in reported:
                 continue
 
             new_requirement = self._new_requirement_or_none(
@@ -2019,32 +2019,83 @@ class BumpMinimumDependencies:
             ):
                 continue
 
-            if entry_counts[name] > 1 and name not in problems:
-                entries = [
-                    r
-                    for r in dependencies_to_update
-                    if canonicalize_name(r.name) == name
-                ]
-                problems[name] = _multiple_entries_problem(
-                    entries,
-                    count=entry_counts[name],
-                    category=category,
-                    new_requirement=self._quiet_new_requirement(
-                        _combined_requirement(entries), inputs
-                    ),
+            if entry_counts[name] > 1:
+                # One row for all the entries, since uv add cannot update them.
+                reported.add(name)
+                planned.append(
+                    self._plan_multiple_entries(
+                        [
+                            r
+                            for r in dependencies_to_update
+                            if canonicalize_name(r.name) == name
+                        ],
+                        count=entry_counts[name],
+                        category=category,
+                        inputs=inputs,
+                    )
                 )
+                continue
 
             planned.append(
                 PlannedBump(
                     original=requirement,
                     new_requirement=new_requirement,
                     category=category,
-                    problem=problems.get(name),
                     **self._wheel_status(new_requirement),
                 )
             )
 
         return planned
+
+    def _plan_multiple_entries(
+        self,
+        entries: list[Requirement],
+        *,
+        count: int,
+        category: Category,
+        inputs: Inputs,
+    ) -> PlannedBump:
+        """
+        Plan the update of a package with more than one entry in a
+        category, which ``uv add`` cannot make, and log why.
+
+        Parameters
+        ----------
+        entries : list of `~packaging.requirements.Requirement`
+            The distinct requirements for the package in the category.
+
+        count : int
+            The number of entries, counting identical ones separately.
+
+        category : `Category`
+            The category.
+
+        inputs : `~bump_minimum_dependencies.inputs.Inputs`
+            The options.
+
+        Returns
+        -------
+        `PlannedBump`
+            The update of the combined requirement (see
+            `_combined_requirement`), with a `PlannedBump.problem`. Its new
+            requirement is the combined requirement itself when no new
+            requirement can be found for it.
+        """
+        combined = _combined_requirement(entries)
+        new_requirement = self._quiet_new_requirement(combined, inputs)
+        problem = _multiple_entries_problem(
+            entries,
+            count=count,
+            category=category,
+            new_requirement=new_requirement,
+        )
+        return PlannedBump(
+            original=combined,
+            new_requirement=new_requirement or str(combined),
+            category=category,
+            problem=problem,
+            **(self._wheel_status(new_requirement) if new_requirement else {}),
+        )
 
     @staticmethod
     def _log_marker_skips(
