@@ -3,6 +3,7 @@
 import shutil
 from pathlib import Path
 
+import click
 import pytest
 from _pytest.monkeypatch import MonkeyPatch
 from click.testing import CliRunner
@@ -201,6 +202,30 @@ def test_cli_wheel_platform_without_require_wheels(  # ruff:ignore[D103]
     assert result.stdout == "uv add --frozen 'numpy>=2'\n"
 
 
+def test_cli_no_core(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    """Test that --no-core leaves project.dependencies alone but updates extras."""
+    freezer.move_to("2026-06-15")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "a"\ndependencies = ["numpy"]\n\n'
+        '[project.optional-dependencies]\ntest = ["numpy"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", "--no-core"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "uv add --frozen --optional=test 'numpy>=2'\n"
+
+
+def test_cli_rejects_verbosity_notset() -> None:
+    """Test that NOTSET, which would defer to the parent logger's level, is rejected."""
+    result = CliRunner().invoke(main, ["--verbosity=NOTSET"])
+    assert result.exit_code == click.UsageError.exit_code
+    assert "Invalid value for '--verbosity'" in result.output
+
+
 def test_cli_free_threaded_needs_require_wheels() -> None:  # ruff:ignore[D103]
     result = CliRunner().invoke(
         main, [f"--pyproject-file={BASIC_DATA / 'pyproject.toml'}", "--free-threaded"]
@@ -224,29 +249,20 @@ def test_cli_wheels_need_requires_python(  # ruff:ignore[D103]
 REQUIRES_PYTHON_DATA = Path(__file__).parent / "data" / "requires_python_12_6"
 
 
-@pytest.mark.parametrize(
-    ("args", "expected"),
-    [
-        pytest.param([], "uv add --frozen 'numpy>=2.2'\n", id="checked"),
-        pytest.param(
-            ["--ignore-requires-python"],
-            "uv add --frozen 'numpy>=2.4.1'\n",
-            id="ignored",
-        ),
-    ],
-)
-def test_cli_ignore_requires_python(  # ruff:ignore[D103]
+def test_cli_checks_requires_python(
     tmp_path: Path,
     monkeypatch: MonkeyPatch,
     freezer,  # ruff:ignore[ANN001]
-    args: list[str],
-    expected: str,
 ) -> None:
+    """Test that releases that don't support the project's lowest Python are skipped.
+
+    Without the check, the new minimum would be ``numpy>=2.4.1``.
+    """
     freezer.move_to("2026-12-15")
     shutil.copy(REQUIRES_PYTHON_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(
-        main, ["--dry-run", "--drop-months=12", "--cooldown-months=6", *args]
+        main, ["--dry-run", "--drop-months=12", "--cooldown-months=6"]
     )
     assert result.exit_code == 0, result.output
-    assert result.stdout == expected
+    assert result.stdout == "uv add --frozen 'numpy>=2.2'\n"

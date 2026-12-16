@@ -1193,9 +1193,6 @@ class BumpMinimumDependencies:
         Get the lowest minor version of Python that the project supports,
         or `None` if releases should not be checked against it.
         """
-        if self.inputs.ignore_requires_python:
-            return None
-
         try:
             requires_python = self.pyproject.requires_python
             if requires_python is None:

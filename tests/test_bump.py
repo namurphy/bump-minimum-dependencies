@@ -1239,12 +1239,6 @@ def test_bump_single_package_no_supported_releases() -> None:  # ruff:ignore[D10
         pytest.param("", {}, None, id="missing"),
         pytest.param('requires-python = "~=2.7"', {}, None, id="no Python 3"),
         pytest.param('requires-python = ">=3.6.*"', {}, None, id="invalid"),
-        pytest.param(
-            'requires-python = ">=3.10"',
-            {"ignore_requires_python": True},
-            None,
-            id="ignored",
-        ),
     ],
 )
 def test_lowest_python(  # ruff:ignore[D103]

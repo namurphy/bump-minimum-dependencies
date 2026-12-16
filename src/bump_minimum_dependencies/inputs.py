@@ -29,7 +29,7 @@ def _make_normalized_name_set(iterable: tuple[str, ...]) -> frozenset[str]:
     return frozenset(canonicalize_name(s) for s in iterable)
 
 
-_VerbosityLiteral = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"]
+_VerbosityLiteral = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 
 @dataclasses.dataclass(frozen=True, init=False)
@@ -48,7 +48,7 @@ class Inputs:
     cooldown_months: float
     no_extras: bool
     no_groups: bool
-    skip_core: bool
+    no_core: bool
     only_extra: tuple[str, ...]
     only_group: tuple[str, ...]
     skip_package: tuple[str, ...]
@@ -59,7 +59,6 @@ class Inputs:
     bump_markers: bool
     require_wheels: bool
     wheel_platform: tuple[str, ...]
-    ignore_requires_python: bool
     free_threaded: bool
     verbosity: _VerbosityLiteral
 
@@ -71,7 +70,7 @@ class Inputs:
         cooldown_months: float = DEFAULT_COOLDOWN_MONTHS,
         no_extras: bool = False,
         no_groups: bool = False,
-        skip_core: bool = False,
+        no_core: bool = False,
         only_extra: tuple[str, ...] | list[str] = (),
         only_group: tuple[str, ...] | list[str] = (),
         skip_package: tuple[str, ...] | list[str] = (),
@@ -82,7 +81,6 @@ class Inputs:
         bump_markers: bool = False,
         require_wheels: bool = False,
         wheel_platform: tuple[str, ...] | list[str] = (),
-        ignore_requires_python: bool = False,
         free_threaded: bool = False,
         verbosity: _VerbosityLiteral = "WARNING",
     ) -> None:
@@ -92,7 +90,7 @@ class Inputs:
             "cooldown_months": cooldown_months,
             "no_extras": no_extras,
             "no_groups": no_groups,
-            "skip_core": skip_core,
+            "no_core": no_core,
             "only_extra": tuple(only_extra),
             "only_group": tuple(only_group),
             "skip_package": tuple(skip_package),
@@ -103,7 +101,6 @@ class Inputs:
             "bump_markers": bump_markers,
             "require_wheels": require_wheels,
             "wheel_platform": tuple(wheel_platform),
-            "ignore_requires_python": ignore_requires_python,
             "free_threaded": free_threaded,
             "verbosity": verbosity,
         }
@@ -124,7 +121,7 @@ class Inputs:
     @property
     def skip_project_dependencies(self) -> bool:
         """Whether to leave ``project.dependencies`` unchanged."""
-        return bool(self.skip_core or self.only_extra or self.only_group)
+        return bool(self.no_core or self.only_extra or self.only_group)
 
     @property
     def packages_to_skip(self) -> frozenset[str]:

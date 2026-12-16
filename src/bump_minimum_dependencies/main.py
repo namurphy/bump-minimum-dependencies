@@ -76,7 +76,7 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     type=click.STRING,
     help=(
         "An extra to update. Can be used multiple times. "
-        "Implies --no-extras, --no-groups, and --skip-core."
+        "Implies --no-extras, --no-groups, and --no-core."
     ),
     multiple=True,
 )
@@ -93,7 +93,7 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     type=click.STRING,
     help=(
         "A dependency group to update. Can use multiple times. "
-        "Implies --no-groups, --no-extras, and --skip-core."
+        "Implies --no-groups, --no-extras, and --no-core."
     ),
     multiple=True,
 )
@@ -111,7 +111,7 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     multiple=True,
 )
 @click.option(
-    "--skip-core",
+    "--no-core",
     default=False,
     is_flag=True,
     help="Do not update core project dependencies.",
@@ -159,17 +159,6 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     multiple=True,
 )
 @click.option(
-    "--ignore-requires-python",
-    default=False,
-    is_flag=True,
-    help=(
-        "Also consider releases whose Requires-Python excludes the lowest "
-        "Python version allowed by project.requires-python. By default they "
-        "are left out, because uv cannot lock a project with them. Upper "
-        "bounds in Requires-Python are ignored, as uv does."
-    ),
-)
-@click.option(
     "--free-threaded",
     default=False,
     is_flag=True,
@@ -184,7 +173,7 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     "--verbosity",
     default="WARNING",
     type=click.Choice(
-        ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"],
+        ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
     ),
     help="Logging verbosity level.",
 )
@@ -198,7 +187,7 @@ def main(  # ruff:ignore[PLR0913]
     cooldown_months: float,
     no_extras: bool,
     no_groups: bool,
-    skip_core: bool,
+    no_core: bool,
     only_extra: tuple[str, ...] | list[str],
     only_group: tuple[str, ...] | list[str],
     skip_package: tuple[str, ...] | list[str],
@@ -209,9 +198,8 @@ def main(  # ruff:ignore[PLR0913]
     bump_markers: bool,
     require_wheels: bool,
     wheel_platform: tuple[str, ...] | list[str],
-    ignore_requires_python: bool,
     free_threaded: bool,
-    verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"],
+    verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
 ) -> None:
     """
     Bump minimum versions of dependencies in pyproject.toml.
@@ -263,7 +251,7 @@ def main(  # ruff:ignore[PLR0913]
         only_group=only_group,
         only_package=only_package,
         pyproject_file=pyproject_file,
-        skip_core=skip_core,
+        no_core=no_core,
         skip_extra=skip_extra,
         skip_group=skip_group,
         skip_package=skip_package,
@@ -272,7 +260,6 @@ def main(  # ruff:ignore[PLR0913]
         bump_markers=bump_markers,
         require_wheels=require_wheels,
         wheel_platform=wheel_platform,
-        ignore_requires_python=ignore_requires_python,
         free_threaded=free_threaded,
     )
 

@@ -54,17 +54,17 @@ Options:
                                   --only-extra.
   --only-extra TEXT               An extra to update. Can be used multiple
                                   times. Implies --no-extras, --no-groups, and
-                                  --skip-core.
+                                  --no-core.
   --skip-extra TEXT               An extra to not be updated. Can use multiple
                                   times.
   --only-group TEXT               A dependency group to update. Can use
                                   multiple times. Implies --no-groups, --no-
-                                  extras, and --skip-core.
+                                  extras, and --no-core.
   --no-groups                     Do not update dependency groups, except if
                                   specified by --only-group.
   --skip-group TEXT               A dependency group to skip. Can use multiple
                                   times.
-  --skip-core                     Do not update core project dependencies.
+  --no-core                       Do not update core project dependencies.
   --dry-run                       Instead of performing updates, print the uv
                                   commands that would be run.
   --bump-markers                  Also update requirements with environment
@@ -91,19 +91,13 @@ Options:
                                   linux-musl platforms accept musllinux wheels
                                   for musl 1.2 or older, and macOS platforms
                                   accept wheels for macOS 14 or older.
-  --ignore-requires-python        Also consider releases whose Requires-Python
-                                  excludes the lowest Python version allowed
-                                  by project.requires-python. By default they
-                                  are left out, because uv cannot lock a
-                                  project with them. Upper bounds in Requires-
-                                  Python are ignored, as uv does.
   --free-threaded                 With --require-wheels, also require wheels
                                   for the free-threaded build of CPython, on
                                   each --wheel-platform, for the lowest Python
                                   version allowed by project.requires-python
                                   that has one (3.13 or newer). The summary
                                   table's Wheels column doesn't include them.
-  --verbosity [DEBUG|INFO|WARNING|ERROR|CRITICAL|NOTSET]
+  --verbosity [DEBUG|INFO|WARNING|ERROR|CRITICAL]
                                   Logging verbosity level.  [default: WARNING]
   --version                       Show the version and exit.
   --help                          Show this message and exit.
@@ -150,7 +144,7 @@ bump-minimum-dependencies --skip-group doc
 To bump only dependency groups, run:
 
 ```shell
-bump-minimum-dependencies --skip-core --no-extras
+bump-minimum-dependencies --no-core --no-extras
 ```
 
 To bump only the `test` dependency group and skip updates to core project dependencies, optional dependencies, and other dependency groups, run:
@@ -194,7 +188,7 @@ bump-minimum-dependencies --require-wheels
 
 - With `--require-wheels`, only wheels for CPython and the platforms given by `--wheel-platform` are checked. Wheels for the free-threaded build (such as `cp313t`) are checked only with `--free-threaded`, for the lowest Python version allowed by `project.requires-python` that has one (3.13 or newer). Linux targets accept manylinux wheels for glibc 2.28 or older, `linux-musl` targets (for Linux distributions that use musl, such as Alpine Linux) accept musllinux wheels for musl 1.2 or older, and macOS targets accept wheels for macOS 14 or older. These cutoffs are fixed, so that the minimum versions install on Linux distributions with glibc 2.28 or newer, such as RHEL 8 and its rebuilds, and on macOS 14 or newer. A release whose only wheels for a platform need a newer system, such as `macosx_15_0_arm64` wheels, counts as having no wheels for that platform, even where they could be installed.
 
-- By default, releases whose `Requires-Python` excludes the lowest Python version allowed by `project.requires-python` are left out, because uv requires every dependency to support the project's whole Python range and cannot lock otherwise. As in uv, upper bounds such as `<3.13` are ignored. Use `--ignore-requires-python` to turn this off. Packages with no release that supports that Python version are skipped with a warning.
+- Releases whose `Requires-Python` excludes the lowest Python version allowed by `project.requires-python` are left out, because uv requires every dependency to support the project's whole Python range and cannot lock otherwise. As in uv, upper bounds such as `<3.13` are ignored. Packages with no release that supports that Python version are skipped with a warning.
 
 - Requirements that use `==`, `~=`, or multiple `!=` comparisons or non-standard [version specifiers] might not be updated.
 

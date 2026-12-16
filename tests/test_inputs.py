@@ -33,7 +33,7 @@ def test_conversions() -> None:
         ({}, (True, True, False)),
         ({"no_groups": True}, (False, True, False)),
         ({"no_extras": True}, (True, False, False)),
-        ({"skip_core": True}, (True, True, True)),
+        ({"no_core": True}, (True, True, True)),
         ({"only_group": ["docs"]}, (False, False, True)),
         ({"only_extra": ["test"]}, (False, False, True)),
     ],
