@@ -7,7 +7,10 @@ from PyPI. A package that is not on PyPI is recorded as
 ``{"status": 404}``. Tests marked ``network`` make live requests instead.
 
 To record new responses, such as for a new test case, run the tests
-with the environment variable ``RECORD_PYPI=1``.
+with the environment variable ``RECORD_PYPI`` set to a comma-separated
+list of package names, such as ``RECORD_PYPI=numpy,scipy``. Only those
+packages are recorded again. ``RECORD_PYPI=1`` records every package
+that the tests request.
 """
 
 import json
@@ -41,6 +44,20 @@ def pytest_configure(config: pytest.Config) -> None:
 def recorded_response_path(name: str) -> Path:
     """Get the path of the recorded response for a package."""
     return PYPI_DATA / f"{canonicalize_name(name)}.json"
+
+
+def _should_record(name: str, setting: str | None) -> bool:
+    """
+    Decide whether to record the response for a package, given the
+    value of ``RECORD_PYPI``: ``1`` for every package, or a
+    comma-separated list of package names, compared after normalization.
+    """
+    if not setting or setting == "0":
+        return False
+    if setting == "1":
+        return True
+    names = {canonicalize_name(n.strip()) for n in setting.split(",") if n.strip()}
+    return canonicalize_name(name) in names
 
 
 def _keep(file: dict[str, Any]) -> dict[str, Any]:
@@ -111,7 +128,7 @@ def recorded_pypi(
         yield
         return
 
-    record = os.environ.get("RECORD_PYPI") == "1"
+    setting = os.environ.get("RECORD_PYPI")
     original_get = requests.Session.get
 
     def get(self: requests.Session, url: str, **kwargs: Any) -> requests.Response:  # ruff:ignore[ANN401]
@@ -121,7 +138,7 @@ def recorded_pypi(
         name = url.removeprefix(SIMPLE_API).strip("/")
         path = recorded_response_path(name)
 
-        if record:
+        if _should_record(name, setting):
             response = original_get(self, url, **kwargs)
             if response.status_code == 404:  # ruff:ignore[PLR2004]
                 path.write_text('{"status": 404}\n')
@@ -132,7 +149,7 @@ def recorded_pypi(
         if not path.exists():
             pytest.fail(
                 f"No recorded PyPI response for {name!r} in {PYPI_DATA}. "
-                f"Run the tests with RECORD_PYPI=1 to record it."
+                f"Run the tests with RECORD_PYPI={canonicalize_name(name)} to record it."
             )
 
         return _response(url, json.loads(path.read_text()))

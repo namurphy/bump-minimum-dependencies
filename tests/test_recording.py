@@ -2,8 +2,10 @@
 
 from typing import Any
 
+import pytest
+
 from bump_minimum_dependencies import utils
-from tests.conftest import _trim
+from tests.conftest import _should_record, _trim
 
 PROJECT_PAGE: dict[str, Any] = {
     "name": "example",
@@ -100,3 +102,20 @@ def test_trim_keeps_release_dates_and_wheels() -> None:  # ruff:ignore[D103]
         "example-1.0-cp310-cp310-win_amd64.whl",
         "example-1.0-cp311-cp311-win_amd64.whl",
     }
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected"),
+    [
+        (None, False),
+        ("", False),
+        ("0", False),
+        ("1", True),
+        ("numpy", False),
+        ("zope.interface", True),
+        ("numpy,Zope_Interface", True),
+        ("numpy, zope-interface ,", True),
+    ],
+)
+def test_should_record(setting: str | None, expected: bool) -> None:  # ruff:ignore[D103,FBT001]
+    assert _should_record("zope-interface", setting) is expected
