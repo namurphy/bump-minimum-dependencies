@@ -76,9 +76,10 @@ Options:
                                   project.requires-python, on each --wheel-
                                   platform, so that the minimum versions
                                   install without being built from source.
-                                  Pure-Python packages, and packages that
-                                  never published such wheels, are bumped
-                                  without checking for them.
+                                  Packages whose newest release has only pure-
+                                  Python wheels, and packages that never
+                                  published such wheels, are bumped without
+                                  checking for them.
   --wheel-platform [linux-x86_64|linux-aarch64|macos-arm64|macos-x86_64|windows-amd64]
                                   A platform to check for wheels with
                                   --require-wheels. Can be used multiple
@@ -169,7 +170,7 @@ bump-minimum-dependencies --require-wheels
 
 - Requirements that cannot be updated will be skipped.
 
-- Wheels are prebuilt packages, which install without being built from source. When a release has no wheel for a given platform and Python version, pip and uv build it from its source distribution instead. For packages with compiled code, such as NumPy or SciPy, that needs compilers and sometimes system libraries, can take many minutes, and often fails for older releases on Python versions released after them. This matters most when testing minimum versions, for example with uv's `lowest-direct` [resolution strategy] on the oldest supported Python version: if a minimum version has no wheel there, the test environment has to build it. `--require-wheels` raises minimum versions, when needed, to the first releases with wheels for that Python version on common platforms. A pure-Python wheel, such as `py3-none-any`, counts for every platform, while a release with only an sdist counts as having no wheels. Packages whose newest release has only pure-Python wheels are not checked, since building a pure-Python package from its sdist needs no compilers.
+- Wheels are prebuilt packages, which install without being built from source. When a release has no wheel for a given platform and Python version, pip and uv build it from its source distribution instead. For packages with compiled code, such as NumPy or SciPy, that needs compilers and sometimes system libraries, can take many minutes, and often fails for older releases on Python versions released after them. This matters most when testing minimum versions, for example with uv's `lowest-direct` [resolution strategy] on the oldest supported Python version: if a minimum version has no wheel there, the test environment has to build it. `--require-wheels` raises minimum versions, when needed, to the first releases with wheels for that Python version on common platforms. A pure-Python wheel, such as `py3-none-any`, counts for every platform, while a release with only an sdist counts as having no wheels. Packages whose newest release has only pure-Python wheels are not checked, since building a pure-Python package from its sdist needs no compilers. Only the newest release decides this, because the tool can't tell whether an sdist is pure Python. A package that has only ever published sdists is not checked either, since no release has wheels. But a package whose newest release has only an sdist, while some older releases had wheels, is checked, so its minimum may be raised to a release with wheels.
 
 - When `project.requires-python` is set, the summary table printed after a run has a "Wheels" column. It says whether each new minimum version has wheels for the lowest Python version allowed by `project.requires-python` on Linux (x86-64), macOS (Apple silicon), and Windows (x86-64), or on the platforms given by `--wheel-platform`, and if not, which platforms it has none for. This is for information only, and doesn't change which versions are chosen.
 

@@ -139,9 +139,9 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     help=(
         "Only consider releases with wheels for the lowest Python version "
         "allowed by project.requires-python, on each --wheel-platform, so that "
-        "the minimum versions install without being built from source. Pure-Python "
-        "packages, and packages that never published such wheels, are bumped "
-        "without checking for them."
+        "the minimum versions install without being built from source. Packages "
+        "whose newest release has only pure-Python wheels, and packages that never "
+        "published such wheels, are bumped without checking for them."
     ),
 )
 @click.option(
