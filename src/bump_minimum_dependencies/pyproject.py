@@ -6,6 +6,7 @@ __all__ = ["PyProject"]
 import contextlib
 import functools
 import tomllib
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -106,6 +107,43 @@ class PyProject:
                     dependency_groups[group].add(Requirement(dependency))
 
         return dependency_groups
+
+    def requirement_counts(
+        self, kind: str = "project", name: str | None = None
+    ) -> Counter[NormalizedName]:
+        """
+        Count the entries for each package in one category.
+
+        Unlike `core_requirements`, `optional_dependencies` and
+        `dependency_groups`, which are sets, this counts identical
+        entries separately.
+
+        Parameters
+        ----------
+        kind : {"project", "group", "extra"}, optional
+            The kind of category: project dependencies, a dependency
+            group, or an extra.
+
+        name : str, optional
+            The name of the group or extra.
+
+        Returns
+        -------
+        `collections.Counter` of `~packaging.utils.NormalizedName`
+            The number of valid requirements for each normalized
+            package name.
+        """
+        if kind == "group":
+            entries = self.pyproject.get("dependency-groups", {}).get(name, [])
+        elif kind == "extra":
+            entries = self.project.get("optional-dependencies", {}).get(name, [])
+        else:
+            entries = self.project.get("dependencies", [])
+        counts: Counter[NormalizedName] = Counter()
+        for entry in entries:
+            with contextlib.suppress(InvalidRequirement, TypeError):
+                counts[canonicalize_name(Requirement(entry).name)] += 1
+        return counts
 
     @functools.cached_property
     def uv_source_names(self) -> frozenset[NormalizedName]:

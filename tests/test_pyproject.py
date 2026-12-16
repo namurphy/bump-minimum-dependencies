@@ -64,3 +64,20 @@ def test_uv_source_names(tmp_path: Path) -> None:
 
 def test_uv_source_names_none(simple_pyproject: PyProject) -> None:  # ruff:ignore[D103]
     assert simple_pyproject.uv_source_names == frozenset()
+
+
+def test_requirement_counts(tmp_path: Path) -> None:
+    """Test that identical entries are counted separately."""
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text(
+        "[project]\n"
+        'dependencies = ["Spin", "spin", "numpy>=2", "not a requirement"]\n'
+        'optional-dependencies.docs = ["sphinx", "sphinx>=8"]\n'
+        "[dependency-groups]\n"
+        'dev = ["pytest", {include-group = "docs"}]\n'
+    )
+    pyproject = PyProject(pyproject_file)
+    assert pyproject.requirement_counts() == {"spin": 2, "numpy": 1}
+    assert pyproject.requirement_counts("extra", "docs") == {"sphinx": 2}
+    assert pyproject.requirement_counts("group", "dev") == {"pytest": 1}
+    assert pyproject.requirement_counts("group", "missing") == {}

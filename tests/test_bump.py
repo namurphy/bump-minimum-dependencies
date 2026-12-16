@@ -1846,3 +1846,158 @@ def test_plan_reports_why_wheels_are_missing(  # ruff:ignore[D103,PLR0913]
     assert planned.missing_wheels == ("linux-x86_64", "macos-arm64", "windows-amd64")
     assert planned.unavailable_wheels == unavailable
     assert planned.pure_python is pure
+
+
+MULTIPLE_ENTRIES_PYPROJECT = """\
+[project]
+name = "example"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["requests>=2.19.1", "requests!=2.20.0", "plasmapy>=0.3.1"]
+
+[dependency-groups]
+group = [
+  "numpy>=1.22.4",
+  "numpy>=1.22.4",
+  "plasmapy>=0.3.1; python_version < '3.14'",
+]
+"""
+
+
+def test_multiple_entries(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    fake_uv: FakeUv,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    Test that a package with more than one entry in a category, which
+    uv add cannot update, is reported as failed without running uv add.
+    """
+    freezer.move_to("2026-01-01")
+    (tmp_path / "pyproject.toml").write_text(MULTIPLE_ENTRIES_PYPROJECT)
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(Inputs(drop_months=24, cooldown_months=21))
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        report = bumper.run()
+
+    added = {command[-1] for command in fake_uv.commands if command[1] == "add"}
+    assert added == {"plasmapy>=2024.2"}
+    assert {(p.category.label, p.original.name) for p in report.failed} == {
+        ("project", "requests"),
+        ("group group", "numpy"),
+    }
+    assert set(report.failure_reasons.values()) == {
+        (
+            "2 entries in the project dependencies, which uv add cannot update; "
+            "combine them into one requirement"
+        ),
+        (
+            "2 entries in the dependency group 'group', which uv add cannot "
+            "update; remove the duplicates"
+        ),
+    }
+    assert not report.succeeded
+
+    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == [
+        (
+            "[requests] There are 2 entries for requests in the project "
+            "dependencies (`requests!=2.20.0`, `requests>=2.19.1`), which uv add "
+            "cannot update. Combine them into one requirement, such as "
+            "`requests!=2.20.0,>=2.19.1`, to update it."
+        ),
+        (
+            "[numpy] There are 2 entries for numpy in the dependency group "
+            "'group' (`numpy>=1.22.4`), which uv add cannot update. Remove the "
+            "duplicates to update it."
+        ),
+    ]
+    assert (
+        '[plasmapy] Skipping plasmapy>=0.3.1; python_version < "3.14": '
+        "requirements with environment markers are updated only with "
+        "--bump-markers."
+    ) in caplog.messages
+
+
+def test_multiple_entries_dry_run(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    fake_uv: FakeUv,
+) -> None:
+    """Test that a dry run also reports packages with multiple entries."""
+    freezer.move_to("2026-01-01")
+    (tmp_path / "pyproject.toml").write_text(MULTIPLE_ENTRIES_PYPROJECT)
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(drop_months=24, cooldown_months=21, dry_run=True)
+    )
+
+    report = bumper.run()
+
+    assert not [command for command in fake_uv.commands if command[1] == "add"]
+    assert {p.original.name for p in report.failed} == {"requests", "numpy"}
+    console = Console(record=True, width=200)
+    console.print(report.table())
+    text = console.export_text()
+    assert "failed (1)" in text
+    assert "not run" in text
+
+
+def test_markers_skip_logged(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that a requirement skipped because of its marker is logged."""
+    freezer.move_to("2026-01-01")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "example"\nversion = "0.1.0"\n'
+        "dependencies = [\"plasmapy>=0.3.1; python_version < '3.14'\"]\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(Inputs(drop_months=24, cooldown_months=21))
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert bumper.plan() == []
+
+    assert (
+        '[plasmapy] Skipping plasmapy>=0.3.1; python_version < "3.14": '
+        "requirements with environment markers are updated only with "
+        "--bump-markers."
+    ) in caplog.messages
+
+
+def test_bump_markers_multiple_entries_logged(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    Test that with --bump-markers, a package skipped because it has more
+    than one entry, one with a marker, is logged with the reason.
+    """
+    freezer.move_to("2026-01-01")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "example"\nversion = "0.1.0"\n'
+        'dependencies = ["numpy>=1.22.4", "numpy>=1.22.4; python_version < \'3.14\'"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(drop_months=24, cooldown_months=21, bump_markers=True)
+    )
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert bumper.plan() == []
+
+    assert (
+        '[numpy] Skipping numpy>=1.22.4, numpy>=1.22.4; python_version < "3.14": '
+        "there are 2 entries for this package in the project dependencies, at "
+        "least one with an environment marker, so it is unclear which one uv "
+        "add would replace."
+    ) in caplog.messages

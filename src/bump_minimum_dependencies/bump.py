@@ -18,6 +18,7 @@ import contextlib
 import dataclasses
 import datetime as dt
 import functools
+import operator
 import shlex
 import shutil
 import subprocess
@@ -1050,6 +1051,54 @@ class Category:
         return pyproject.core_requirements
 
 
+def _multiple_entries_problem(
+    requirements: list[Requirement], *, count: int, category: Category
+) -> str:
+    """
+    Explain, and log as a warning, why a package with more than one
+    entry in a category cannot be updated.
+
+    Parameters
+    ----------
+    requirements : list of `~packaging.requirements.Requirement`
+        The distinct requirements for the package in the category,
+        without environment markers.
+
+    count : int
+        The number of entries for the package, counting identical ones
+        separately.
+
+    category : `Category`
+        The category.
+
+    Returns
+    -------
+    str
+        A one-line reason for the summary table.
+    """
+    name = requirements[0].name
+    listed = ", ".join(sorted(f"`{r}`" for r in requirements))
+    if len(requirements) == 1:
+        short_advice = "remove the duplicates"
+        advice = "Remove the duplicates to update it."
+    else:
+        extras = sorted(set().union(*(r.extras for r in requirements)))
+        specifier = functools.reduce(operator.and_, (r.specifier for r in requirements))
+        combined = name + (f"[{','.join(extras)}]" if extras else "") + str(specifier)
+        short_advice = "combine them into one requirement"
+        advice = (
+            f"Combine them into one requirement, such as `{combined}`, to update it."
+        )
+    logger.warning(
+        f"{package_prefix(name)} There are {count} entries for {name} in the "
+        f"{category.description} ({listed}), which uv add cannot update. {advice}"
+    )
+    return (
+        f"{count} entries in the {category.description}, which uv add cannot "
+        f"update; {short_advice}"
+    )
+
+
 @dataclasses.dataclass(frozen=True)
 class PlannedBump:
     """
@@ -1080,6 +1129,11 @@ class PlannedBump:
         Whether the newest release of the package has only pure-Python
         wheels.
 
+    problem : str, optional
+        Why ``uv add`` cannot make this update, such as when the
+        package has more than one entry in the category. When given,
+        the command is not run and the update counts as failed.
+
     Examples
     --------
     >>> planned = PlannedBump(
@@ -1095,6 +1149,7 @@ class PlannedBump:
     missing_wheels: tuple[str, ...] | None = None
     unavailable_wheels: tuple[str, ...] = ()
     pure_python: bool = False
+    problem: str | None = None
 
     @property
     def uv_command(self) -> list[str]:
@@ -1131,7 +1186,8 @@ class BumpReport:
         Every planned update.
 
     failed : tuple of `PlannedBump`
-        The planned updates whose ``uv add`` command failed.
+        The planned updates whose ``uv add`` command failed, or that
+        have a `PlannedBump.problem`, also for a dry run.
 
     dry_run : bool
         Whether the commands were printed instead of run.
@@ -1228,10 +1284,10 @@ class BumpReport:
             table.add_column(column)
 
         for planned in self.planned:
-            if self.dry_run:
-                status = "not run"
-            elif planned in note_numbers:
+            if planned in note_numbers:
                 status = f"[red]failed ({note_numbers[planned]})[/red]"
+            elif self.dry_run:
+                status = "not run"
             elif planned in self.failed:
                 status = "[red]failed[/red]"
             else:
@@ -1665,8 +1721,17 @@ class BumpMinimumDependencies:
         inputs: Inputs,
         *,
         category: Category | None = None,
+        entry_counts: Mapping[NormalizedName, int] | None = None,
     ) -> list[PlannedBump]:
-        """Plan the updates for the requirements of one category."""
+        """
+        Plan the updates for the requirements of one category.
+
+        ``entry_counts`` gives the number of entries for each package in
+        the category, counting identical ones separately. A package with
+        more than one entry is planned with a `PlannedBump.problem`,
+        because ``uv add`` cannot update it. When not given, it is
+        counted from ``requirements``.
+        """
         if category is None:
             category = Category()
         dependencies_to_update = [r for r in requirements if self._should_update(r)]
@@ -1677,6 +1742,9 @@ class BumpMinimumDependencies:
                 f"{', '.join([str(requirement) for requirement in dependencies_to_update])}",
             )
 
+        if entry_counts is None:
+            entry_counts = Counter(canonicalize_name(r.name) for r in requirements)
+
         packages_with_markers: set[NormalizedName] = {
             canonicalize_name(requirement.name)
             for requirement in dependencies_to_update
@@ -1685,15 +1753,22 @@ class BumpMinimumDependencies:
         if inputs.bump_markers:
             # Only skip packages with more than one requirement, since it is
             # unclear which of them uv add would replace.
-            counts = Counter(canonicalize_name(r.name) for r in dependencies_to_update)
             packages_with_markers = {
-                name for name in packages_with_markers if counts[name] > 1
+                name for name in packages_with_markers if entry_counts[name] > 1
             }
+        self._log_marker_skips(
+            packages_with_markers,
+            dependencies_to_update,
+            inputs=inputs,
+            category=category,
+            entry_counts=entry_counts,
+        )
 
         planned: list[PlannedBump] = []
+        problems: dict[NormalizedName, str] = {}
         for requirement in dependencies_to_update:
-            if canonicalize_name(requirement.name) in packages_with_markers:
-                logger.debug(str(requirement))
+            name = canonicalize_name(requirement.name)
+            if name in packages_with_markers:
                 continue
 
             new_requirement = self._new_requirement_or_none(requirement, inputs)
@@ -1704,16 +1779,58 @@ class BumpMinimumDependencies:
             ):
                 continue
 
+            if entry_counts[name] > 1 and name not in problems:
+                problems[name] = _multiple_entries_problem(
+                    [
+                        r
+                        for r in dependencies_to_update
+                        if canonicalize_name(r.name) == name
+                    ],
+                    count=entry_counts[name],
+                    category=category,
+                )
+
             planned.append(
                 PlannedBump(
                     original=requirement,
                     new_requirement=new_requirement,
                     category=category,
+                    problem=problems.get(name),
                     **self._wheel_status(new_requirement),
                 )
             )
 
         return planned
+
+    @staticmethod
+    def _log_marker_skips(
+        packages: set[NormalizedName],
+        requirements: list[Requirement],
+        *,
+        inputs: Inputs,
+        category: Category,
+        entry_counts: Mapping[NormalizedName, int],
+    ) -> None:
+        """Log each package skipped because of environment markers, once."""
+        for name in sorted(packages):
+            skipped = sorted(
+                str(r) for r in requirements if canonicalize_name(r.name) == name
+            )
+            if inputs.bump_markers:
+                reason = (
+                    f"there are {entry_counts[name]} entries for this package in "
+                    f"the {category.description}, at least one with an "
+                    "environment marker, so it is unclear which one uv add "
+                    "would replace."
+                )
+            else:
+                reason = (
+                    "requirements with environment markers are updated only "
+                    "with --bump-markers."
+                )
+            logger.info(
+                f"{package_prefix(name)} Skipping {', '.join(skipped)}: {reason}"
+            )
 
     @functools.cached_property
     def _report_wheel_targets(self) -> list[WheelTarget] | None:
@@ -1799,7 +1916,12 @@ class BumpMinimumDependencies:
                 "are not in pyproject.toml and cannot be updated."
             )
         planned = self._plan_requirements(
-            self._requirements_for(category), self.inputs, category=category
+            self._requirements_for(category),
+            self.inputs,
+            category=category,
+            entry_counts=self.pyproject.requirement_counts(
+                category.kind, category.name
+            ),
         )
         if not planned:
             logger.info(f"No updates for {category.description}.")
@@ -1989,7 +2111,8 @@ class BumpMinimumDependencies:
         Returns
         -------
         list of `PlannedBump`
-            The updates whose ``uv add`` command failed.
+            The updates whose ``uv add`` command failed, or that were
+            not attempted because of a `PlannedBump.problem`.
         """
         failures, _ = self._apply(plan)
         return list(failures)
@@ -2008,8 +2131,9 @@ class BumpMinimumDependencies:
         Returns
         -------
         failures : dict of `PlannedBump` to str
-            The updates whose ``uv add`` command failed, in order, each
-            with a one-line reason taken from uv's error message.
+            The updates that failed, in order, each with a one-line
+            reason: its `PlannedBump.problem`, for which ``uv add`` is
+            not run (also for a dry run), or else uv's error message.
 
         lock_status : LockStatus or `None`
             What happened to ``uv.lock``, or `None` if it was not to be
@@ -2021,6 +2145,11 @@ class BumpMinimumDependencies:
         # Check the lockfile before pyproject.toml changes.
         lock = bool(plan) and self._should_lock(uv_executable)
         for planned in plan:
+            if planned.problem is not None:
+                # Already logged when planning; uv add would fail.
+                failures[planned] = planned.problem
+                continue
+
             command = self.uv_command(planned)
             command_string = shlex.join(command)
 

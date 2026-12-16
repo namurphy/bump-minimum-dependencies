@@ -245,7 +245,9 @@ def main(  # ruff:ignore[PLR0913]
     after the updates so that uv.lock stays up to date (unless --no-lock
     is given).
 
-    The exit status is 1 when any `uv add` or `uv lock` command fails.
+    The exit status is 1 when any `uv add` or `uv lock` command fails, or
+    when a requirement is not updated because its package has more than one
+    entry in the same category, which `uv add` cannot handle.
 
     "Groups" refers to dependency groups while "extras" refers to
     categories of optional dependencies.
