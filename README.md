@@ -13,6 +13,8 @@ Automatically bumping minimum requirements in a predictable way saves time and b
 
 ## Usage
 
+<!-- usage-start -->
+
 ```groff
 Usage: bump-minimum-dependencies [OPTIONS]
 
@@ -113,6 +115,8 @@ Options:
   --version                       Show the version and exit.
   --help                          Show this message and exit.
 ```
+
+<!-- usage-end -->
 
 ## Examples
 

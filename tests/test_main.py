@@ -1,5 +1,6 @@
 """Test the command line interface defined in main.py."""
 
+import re
 import shutil
 import subprocess
 import typing
@@ -343,3 +344,23 @@ def test_cli_checks_requires_python(
     )
     assert result.exit_code == 0, result.output
     assert result.stdout == "uv add --frozen 'numpy>=2.2'\n"
+
+
+def test_readme_usage_matches_help() -> None:
+    """Test that the Usage section of README.md matches ``--help`` output."""
+    readme = Path(__file__).parents[1] / "README.md"
+    match = re.search(
+        r"<!-- usage-start -->\s*```groff\n(.*?)```\s*<!-- usage-end -->",
+        readme.read_text(encoding="utf-8"),
+        flags=re.DOTALL,
+    )
+    assert match, "README.md has no block between usage-start and usage-end"
+
+    result = CliRunner().invoke(main, ["--help"], prog_name="bump-minimum-dependencies")
+    assert result.exit_code == 0
+
+    assert match.group(1) == result.output, (
+        "The Usage section of README.md is out of date. Replace the block "
+        "between <!-- usage-start --> and <!-- usage-end --> with the output "
+        "of `bump-minimum-dependencies --help`."
+    )

@@ -18,10 +18,18 @@ from bump_minimum_dependencies.inputs import (
 from bump_minimum_dependencies.logging import configure_logging
 from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
 
+HELP_WIDTH = 78
+
 
 @click.command(
     name="bump-minimum-dependencies",
-    context_settings={"show_default": True},
+    # Wrap help at a fixed width so that it matches the copy in README.md,
+    # whatever the width of the terminal.
+    context_settings={
+        "show_default": True,
+        "max_content_width": HELP_WIDTH,
+        "terminal_width": HELP_WIDTH,
+    },
 )
 @click.option(
     "--pyproject-file",
