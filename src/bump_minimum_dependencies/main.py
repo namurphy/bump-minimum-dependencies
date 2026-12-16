@@ -203,7 +203,7 @@ def main(  # ruff:ignore[PLR0913]
 
     try:
         bump_minimum_dependencies = bump.BumpMinimumDependencies(inputs=inputs)
-    except (FileNotFoundError, bump.InvalidSelectionError) as exc:
+    except (FileNotFoundError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
 
     report = bump_minimum_dependencies.run()

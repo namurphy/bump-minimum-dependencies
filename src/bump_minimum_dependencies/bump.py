@@ -17,9 +17,11 @@ import dataclasses
 import datetime as dt
 import functools
 import shlex
+import shutil
 import subprocess
 from collections.abc import Iterable, Mapping
-from typing import TYPE_CHECKING, Literal, Self
+from pathlib import Path
+from typing import Literal, Self
 
 import click
 import packaging.specifiers
@@ -30,15 +32,13 @@ from packaging.utils import NormalizedName, canonicalize_name
 from packaging.version import Version
 from rich.markup import escape
 from rich.table import Table
+from uv import find_uv_bin
 
 from bump_minimum_dependencies import utils
 from bump_minimum_dependencies.inputs import Inputs
 from bump_minimum_dependencies.logging import log_uv_command, logger, package_prefix
 from bump_minimum_dependencies.pypi import PyPIClient
 from bump_minimum_dependencies.pyproject import PyProject
-
-if TYPE_CHECKING:
-    import pathlib
 
 
 class NoReleasesError(Exception):
@@ -514,6 +514,25 @@ def get_new_requirement_for_package(
     return new_requirement
 
 
+def _uv_executable() -> str:
+    """
+    Get the path of the uv executable to run.
+
+    Prefer the uv installed with this package, which may not be on
+    ``PATH`` (for example, after ``uv tool install``), and fall back to
+    the one on ``PATH``.
+
+    Returns
+    -------
+    str
+        The path of the uv executable, or ``"uv"`` if none is found.
+    """
+    try:
+        return find_uv_bin()
+    except FileNotFoundError:
+        return shutil.which("uv") or "uv"
+
+
 _CategoryKind = Literal["project", "group", "extra"]
 
 
@@ -734,11 +753,18 @@ class BumpMinimumDependencies:
         logger.setLevel(inputs.verbosity)
         logger.debug(f"inputs = {inputs!s}")
 
-        self.pyproject_file: str | pathlib.Path = inputs.pyproject_file
+        self.pyproject_file: str | Path = inputs.pyproject_file
 
         self.inputs: Inputs = inputs
 
         self.client: PyPIClient = PyPIClient()
+
+        if inputs.pyproject_file.name != "pyproject.toml":
+            msg = (
+                f"Cannot update {inputs.pyproject_file}: uv add can only "
+                f"change a file named pyproject.toml."
+            )
+            raise ValueError(msg)
 
         try:
             self.pyproject: PyProject = PyProject(inputs.pyproject_file)
@@ -1052,6 +1078,31 @@ class BumpMinimumDependencies:
             for planned in self.plan_category(category)
         ]
 
+    def uv_command(self, planned: PlannedBump) -> list[str]:
+        """
+        Get the ``uv add`` command for a planned update to this project.
+
+        This is `PlannedBump.uv_command`, plus a ``--project`` option
+        when ``pyproject.toml`` is not in the current directory, so that
+        uv changes that file rather than one found from the current
+        directory.
+
+        Parameters
+        ----------
+        planned : `PlannedBump`
+            The planned update.
+
+        Returns
+        -------
+        list of str
+            The command, starting with ``uv``.
+        """
+        uv, add, *options = planned.uv_command
+        project_dir = self.inputs.pyproject_file.parent
+        if project_dir.resolve() != Path.cwd().resolve():
+            options = [f"--project={project_dir}", *options]
+        return [uv, add, *options]
+
     def apply(self, plan: list[PlannedBump]) -> list[PlannedBump]:
         """
         Run ``uv add`` for each planned update, or print the commands
@@ -1073,19 +1124,20 @@ class BumpMinimumDependencies:
             The updates whose ``uv add`` command failed.
         """
         failed: list[PlannedBump] = []
+        uv = None if self.inputs.dry_run else _uv_executable()
         for planned in plan:
-            command = planned.uv_command
+            command = self.uv_command(planned)
             command_string = shlex.join(command)
 
-            if self.inputs.dry_run:
+            if uv is None:
                 click.echo(command_string)
                 continue
 
             log_uv_command(command)
 
             try:
-                subprocess.run(command, check=True)  # ruff:ignore[S603]
-            except subprocess.CalledProcessError as exc_info:
+                subprocess.run([uv, *command[1:]], check=True)  # ruff:ignore[S603]
+            except (subprocess.CalledProcessError, FileNotFoundError) as exc_info:
                 logger.error(f"Command failed: {command_string}", exc_info=exc_info)
                 logger.warning(
                     f"Update not performed: {planned.new_requirement}. Continuing."

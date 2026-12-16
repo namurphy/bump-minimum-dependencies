@@ -633,6 +633,23 @@ def test_apply_reports_failures(
     assert ">=1.26" in text
 
 
+def test_apply_uv_not_found(
+    basic_bumper: bump.BumpMinimumDependencies,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Test that a missing uv executable is reported as failed updates."""
+
+    def fake_run(command: list[str], **kwargs: typing.Any) -> None:  # ruff:ignore[ANN401,ARG001]
+        raise FileNotFoundError(command[0])
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    report = basic_bumper.run()
+
+    assert report.failed == report.planned
+    assert len(report.planned) == 10  # ruff:ignore[PLR2004]
+
+
 @pytest.mark.parametrize(
     ("kind", "name"),
     [("project", "dev"), ("group", None), ("extra", None)],

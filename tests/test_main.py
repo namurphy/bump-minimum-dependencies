@@ -3,6 +3,7 @@
 import shutil
 from pathlib import Path
 
+import pytest
 from _pytest.monkeypatch import MonkeyPatch
 from click.testing import CliRunner
 
@@ -51,3 +52,77 @@ def test_cli_undefined_group() -> None:
     )
     assert result.exit_code == 1
     assert "undefined" in result.output
+
+
+BASIC_DATA = Path(__file__).parent / "data" / "basic_24_21"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("", id="current directory without uv on PATH"),
+        pytest.param("sub", id="other directory"),
+    ],
+)
+def test_cli_pyproject_in_directory(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    path: str,
+) -> None:
+    """
+    Test that the pyproject.toml given by --pyproject-file is updated,
+    using the uv installed with this package even when uv is not on PATH.
+    """
+    freezer.move_to("2026-01-01")
+    pyproject = tmp_path / path / "pyproject.toml"
+    pyproject.parent.mkdir(exist_ok=True)
+    shutil.copy(BASIC_DATA / "pyproject.toml", pyproject)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", "")
+
+    result = CliRunner().invoke(
+        main,
+        [
+            f"--pyproject-file={pyproject.relative_to(tmp_path)}",
+            "--drop-months=24",
+            "--cooldown-months=21",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert pyproject.read_text() == (BASIC_DATA / "pyproject.expected.toml").read_text()
+    # No pyproject.toml was created or changed outside the given directory.
+    assert sorted(p.name for p in tmp_path.iterdir()) == [path or "pyproject.toml"]
+
+
+def test_cli_dry_run_other_directory(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    """Test that dry-run commands select the project with --project."""
+    freezer.move_to("2026-01-01")
+    pyproject = tmp_path / "sub" / "pyproject.toml"
+    pyproject.parent.mkdir()
+    shutil.copy(BASIC_DATA / "pyproject.toml", pyproject)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        main,
+        ["--pyproject-file=sub/pyproject.toml", "--only-package=numpy", "--dry-run"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (
+        result.stdout.splitlines()[0] == "uv add --project=sub --frozen 'numpy>=1.26'"
+    )
+
+
+def test_cli_pyproject_file_name(tmp_path: Path) -> None:
+    """Test that a file not named pyproject.toml is rejected."""
+    other = tmp_path / "other.toml"
+    shutil.copy(BASIC_DATA / "pyproject.toml", other)
+    result = CliRunner().invoke(main, [f"--pyproject-file={other}", "--dry-run"])
+    assert result.exit_code == 1
+    assert "can only change a file named pyproject.toml" in result.output
