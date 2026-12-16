@@ -70,6 +70,28 @@ def test_cli_no_updates(
     )
 
 
+def test_cli_today(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    """Test that --today replaces today's date, and is hidden from --help."""
+    # Without --today, many requirements would need updating by this date.
+    freezer.move_to("2030-01-01")
+    pyproject = tmp_path / "pyproject.toml"
+    shutil.copy(BASIC_DATA / "pyproject.expected.toml", pyproject)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        main,
+        ["--drop-months=24", "--cooldown-months=21", "--dry-run", "--today=2026-01-01"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr.startswith("No requirements need updating")
+    assert "--today" not in CliRunner().invoke(main, ["--help"]).output
+
+
 def test_cli_undefined_group() -> None:
     """Test that the CLI reports an undefined dependency group."""
     pyproject = Path(__file__).parent / "data" / "simple_pyproject" / "pyproject.toml"

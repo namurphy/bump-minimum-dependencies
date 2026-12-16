@@ -41,6 +41,9 @@ class Inputs:
     ``main.py`` for their meanings). Inputs are immutable once created;
     the properties give them in the form used by
     `~bump_minimum_dependencies.bump.BumpMinimumDependencies`.
+
+    ``today`` sets the date from which the drop and cooldown dates are
+    counted, instead of today's date in UTC; it is stored as ``_today``.
     """
 
     pyproject_file: Path
@@ -62,6 +65,7 @@ class Inputs:
     wheel_platform: tuple[str, ...]
     free_threaded: bool
     verbosity: _VerbosityLiteral
+    _today: dt.date | None
 
     def __init__(  # ruff:ignore[PLR0913]
         self,
@@ -85,6 +89,7 @@ class Inputs:
         wheel_platform: tuple[str, ...] | list[str] = (),
         free_threaded: bool = False,
         verbosity: _VerbosityLiteral = "WARNING",
+        today: dt.date | None = None,
     ) -> None:
         values = {
             "pyproject_file": Path(pyproject_file),
@@ -106,6 +111,7 @@ class Inputs:
             "wheel_platform": tuple(wheel_platform),
             "free_threaded": free_threaded,
             "verbosity": verbosity,
+            "_today": today,
         }
         # The dataclass is frozen, so attributes are set this way once.
         for name, value in values.items():
@@ -166,7 +172,9 @@ class Inputs:
 
     @functools.cached_property
     def today(self) -> dt.date:
-        """The date for today in the UTC time zone."""
+        """The date given as ``today``, or else today's date in UTC."""
+        if self._today is not None:
+            return self._today
         return dt.datetime.now(tz=dt.UTC).date()
 
     @functools.cached_property

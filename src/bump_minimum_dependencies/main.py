@@ -2,6 +2,7 @@
 
 __all__ = ["main"]
 
+import datetime as dt
 import pathlib
 from typing import Literal
 
@@ -188,6 +189,16 @@ HELP_WIDTH = 78
     ),
 )
 @click.option(
+    "--today",
+    type=click.DateTime(formats=["%Y-%m-%d"]),
+    default=None,
+    hidden=True,
+    help=(
+        "Count the drop and cooldown dates back from this date (YYYY-MM-DD) "
+        "instead of today, to make runs reproducible."
+    ),
+)
+@click.option(
     "--verbosity",
     default="WARNING",
     type=click.Choice(
@@ -218,6 +229,7 @@ def main(  # ruff:ignore[PLR0913]
     require_wheels: bool,
     wheel_platform: tuple[str, ...] | list[str],
     free_threaded: bool,
+    today: dt.datetime | None,
     verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
 ) -> None:
     """
@@ -293,6 +305,7 @@ def main(  # ruff:ignore[PLR0913]
         require_wheels=require_wheels,
         wheel_platform=wheel_platform,
         free_threaded=free_threaded,
+        today=None if today is None else today.date(),
     )
 
     try:

@@ -60,6 +60,15 @@ def test_dates(freezer) -> None:  # ruff:ignore[ANN001]
     assert inputs.cooldown_date == dt.date(2024, 12, 31)
 
 
+def test_dates_from_given_today(freezer) -> None:  # ruff:ignore[ANN001]
+    """Test that the drop and cooldown dates count back from ``today``."""
+    freezer.move_to("2030-06-15")
+    inputs = Inputs(drop_months=24, cooldown_months=12, today=dt.date(2026, 1, 1))
+    assert inputs.today == dt.date(2026, 1, 1)
+    assert inputs.drop_date == dt.date(2024, 1, 1)
+    assert inputs.cooldown_date == dt.date(2024, 12, 31)
+
+
 def test_free_threaded_default() -> None:  # ruff:ignore[D103]
     assert Inputs().free_threaded is False
     assert Inputs(free_threaded=True).free_threaded is True

@@ -29,6 +29,10 @@ To skip nox for quick iteration: `uv run pytest tests/test_bump.py -k plasmapy`.
 
 `nox -s download_pyprojects`, followed by `nox -s bump_pyproject`, downloads `pyproject.toml` files from large public projects into `example_pyprojects/` and runs the tool on each, printing a diff.
 Use it for manual smoke testing, not as a pass/fail check.
+To run it on only some projects, set `BUMP_PROJECTS` to their comma-separated directory names (e.g., `BUMP_PROJECTS=pallets__flask,numpy__numpy`); arguments after `--` go to the tool.
+In each project's directory, `bump_pyproject` writes the tool's output (at INFO level unless the arguments set `--verbosity`) to `bump.log`, the changes to `bump.diff`, and the exit status to `bump.status`.
+To compare runs before and after a change to the code without the date also changing, pass the same `-- --today=YYYY-MM-DD` to both.
+`nox -s summarize_bumps` then writes `example_pyprojects/SUMMARY.md`, which gives each project's outcome, lists crashes and errors, and counts the warnings by message, with package names, requirements and versions replaced by placeholders; read it first when looking for problems.
 
 ## Architecture
 
@@ -38,6 +42,7 @@ Use it for manual smoke testing, not as a pass/fail check.
   The summary table that `main()` prints has a "Wheels" column when `project.requires-python` is set: `BumpMinimumDependencies._missing_wheels()` records in `PlannedBump.missing_wheels` which wheel platforms the lowest release allowed by each new requirement has no wheels for, whether or not wheels are required; `PlannedBump.unavailable_wheels` and `PlannedBump.pure_python` say which of them no release has wheels for and whether the package is pure Python, and `PlannedBump.wheel_platforms` which platforms were checked (`BumpMinimumDependencies._wheel_status()`); when no release has wheels for any of them, the cell says "no release has any" without listing them (`_wheels_cell()`).
   For a requirement with a marker (with `--bump-markers`), both the report and `--require-wheels` use only the targets the marker allows, each with the lowest Python version it allows there (`BumpMinimumDependencies._targets_for()`, `wheels.targets_for_marker()`).
 - `inputs.py` (`Inputs`) holds the normalized options and computes `today`, `drop_date`, and `cooldown_date` (in UTC) from `--drop-months` and `--cooldown-months`.
+  The hidden `--today=YYYY-MM-DD` option (`Inputs(today=...)`) replaces today's date, to make runs reproducible.
   The `--only-*` options imply skipping the other categories, and that logic lives here.
 - `pypi.py` (`PyPIClient`) fetches release metadata from the PyPI Simple JSON API (`https://pypi.org/simple/<normalized-name>/`, with yanked releases and prereleases excluded) through one `requests.Session`, and caches the files of each release (`utils.ReleaseFile`: filename, upload date, Requires-Python) by normalized name; `release_dates()` is derived from them, and `excluded_versions()` lists the prereleases and yanked versions left out, which `BumpSinglePackage` uses to say why a package has no releases (`NoReleasesError`).
   `BumpMinimumDependencies` shares one client, so each package is fetched once per run.
