@@ -798,9 +798,11 @@ def combine_requirements(
     new_specifier = str(original) if combined.is_empty() else str(combined)
 
     if "||" in new_specifier:
+        # See https://github.com/pdm-project/dep-logic/issues/20
         msg = (
-            "Cannot update versions with multiple != specifiers in "
-            "the combined requirement due to limitations in dep_logic."
+            f"Combining it with the new lower bound `{new}` would need more "
+            "than one != exclusion, which this tool cannot write; raise the "
+            "lower bound by hand if needed."
         )
         raise BrokenSpecifierError(msg)
 
@@ -1693,12 +1695,17 @@ class BumpMinimumDependencies:
         self,
         requirement: Requirement,
         inputs: Inputs,
+        category: Category | None = None,
     ) -> str | None:
         """
         Get the new requirement for a package, or log why it cannot be
         updated and return `None`.
+
+        The warning names the requirement and its category, since a
+        package can have requirements in several categories.
         """
-        prefix = package_prefix(requirement.name)
+        if category is None:
+            category = Category()
         try:
             return get_new_requirement_for_package(
                 requirement=requirement,
@@ -1707,34 +1714,46 @@ class BumpMinimumDependencies:
                 wheel_targets=self._targets_for(requirement, self.wheel_targets),
                 lowest_python=self.lowest_python,
             )
-        except NoReleasesError as exc:
-            logger.warning(f"{prefix} {exc} Skipping.")
-        except NoSupportedReleasesError as exc:
-            logger.warning(f"{prefix} {exc} Skipping.")
+        except (NoReleasesError, NoSupportedReleasesError, BrokenSpecifierError) as exc:
+            reason = str(exc)
         except requests.HTTPError as exc:
-            msg = f"{prefix} Cannot retrieve metadata from PyPI ({exc}). Skipping."
-            logger.warning(msg)
+            reason = f"Cannot retrieve metadata from PyPI ({exc})."
         except requests.exceptions.JSONDecodeError:
-            msg = f"{prefix} Cannot decode JSON metadata from PyPI. Skipping."
-            logger.warning(msg)
+            reason = "Cannot decode JSON metadata from PyPI."
         except requests.RequestException as exc:
             # Connection errors and timeouts, for example when offline. Their
             # messages and tracebacks are long and the same for every package.
-            msg = f"{prefix} Cannot reach PyPI ({type(exc).__name__}). Skipping."
-            logger.warning(msg)
-        except BrokenSpecifierError:
-            # See https://github.com/pdm-project/dep-logic/issues/20
-            msg = (
-                f"{prefix} Unable to update requirements with multiple != "
-                f"specifiers. Skipping."
-            )
-            logger.warning(msg)
+            reason = f"Cannot reach PyPI ({type(exc).__name__})."
         # Catch all other exceptions since if a package cannot be updated
         # for whatever reason, it should be skipped with a warning issued.
         except Exception as exc_info:  # ruff:ignore[BLE001]
-            msg = f"{prefix} Unable to update requirement. Skipping."
-            logger.error(msg, exc_info=exc_info)
+            logger.error(
+                f"{self._cannot_update(requirement, category)} Unexpected "
+                f"error. Skipping.",
+                exc_info=exc_info,
+            )
+            return None
+        logger.warning(
+            f"{self._cannot_update(requirement, category)} {reason} Skipping."
+        )
         return None
+
+    @staticmethod
+    def _cannot_update(requirement: Requirement, category: Category) -> str:
+        """
+        Start a message about a requirement that cannot be updated.
+
+        Examples
+        --------
+        >>> BumpMinimumDependencies._cannot_update(
+        ...     Requirement("numpy>=1.22"), Category("group", "docs")
+        ... )
+        "[numpy] Cannot update `numpy>=1.22` in the dependency group 'docs':"
+        """
+        return (
+            f"{package_prefix(requirement.name)} Cannot update `{requirement}` in "
+            f"the {category.description}:"
+        )
 
     @staticmethod
     def _targets_for(
@@ -1816,7 +1835,9 @@ class BumpMinimumDependencies:
             if name in packages_with_markers:
                 continue
 
-            new_requirement = self._new_requirement_or_none(requirement, inputs)
+            new_requirement = self._new_requirement_or_none(
+                requirement, inputs, category
+            )
 
             if not new_requirement or requirement_already_included(
                 new_requirement=new_requirement,

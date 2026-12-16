@@ -282,7 +282,10 @@ def test_network_error_skips_package(
 
     problems = [r for r in caplog.records if r.levelno >= logging.WARNING]
     assert [r.getMessage() for r in problems] == [
-        f"[numpy] Cannot reach PyPI ({exception.__name__}). Skipping."
+        (
+            "[numpy] Cannot update `numpy>=1` in the project dependencies: "
+            f"Cannot reach PyPI ({exception.__name__}). Skipping."
+        )
     ]
     assert problems[0].exc_info is None
 
@@ -448,9 +451,51 @@ def test_no_releases_warning(  # ruff:ignore[D103]
         assert bumper.plan() == []
     assert caplog.messages == [
         (
-            "[a] PyPI lists only prereleases and yanked releases, which are not "
+            "[a] Cannot update `a>=0.64b0` in the project dependencies: PyPI "
+            "lists only prereleases and yanked releases, which are not "
             "considered (prereleases: 1, newest 0.65b0). Skipping."
         )
+    ]
+
+
+def test_multiple_exclusions_warning(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    Test that the warning for a requirement whose exclusions cannot be
+    combined with the new lower bound names the requirement, its
+    category, and the new lower bound, which differ between entries of
+    the same package.
+    """
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "b"\ndependencies = []\n'
+        'optional-dependencies.x = ["a>=0.4,!=0.4.3,!=0.4.4"]\n'
+        '[dependency-groups]\ntest = ["a>=0.4,!=0.4.3,!=0.4.4,<0.6"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        bump.BumpSinglePackage, "oldest_supported_release", lambda _: "0.4.2"
+    )
+    bumper = bump.BumpMinimumDependencies(Inputs())
+    bumper.client = _PageClient({"a-0.4.2.tar.gz": False})
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        assert bumper.plan() == []
+    reason = (
+        "Combining it with the new lower bound `>=0.4.2` would need more than "
+        "one != exclusion, which this tool cannot write; raise the lower "
+        "bound by hand if needed. Skipping."
+    )
+    assert caplog.messages == [
+        (
+            "[a] Cannot update `a!=0.4.3,!=0.4.4,<0.6,>=0.4` in the dependency "
+            f"group 'test': {reason}"
+        ),
+        (
+            "[a] Cannot update `a!=0.4.3,!=0.4.4,>=0.4` in the optional "
+            f"dependencies category 'x': {reason}"
+        ),
     ]
 
 
