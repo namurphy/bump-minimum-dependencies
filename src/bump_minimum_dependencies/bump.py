@@ -1077,8 +1077,40 @@ class Category:
         return pyproject.core_requirements
 
 
+def _combined_requirement(requirements: Sequence[Requirement]) -> Requirement:
+    """
+    Combine the requirements for one package into one requirement.
+
+    Parameters
+    ----------
+    requirements : sequence of `~packaging.requirements.Requirement`
+        The requirements, which have no environment markers.
+
+    Returns
+    -------
+    `~packaging.requirements.Requirement`
+        A requirement with every extra of ``requirements`` that allows
+        only the versions that all of them allow.
+
+    Examples
+    --------
+    >>> str(_combined_requirement([Requirement("vtk<9.8"), Requirement("vtk>=9.3")]))
+    'vtk<9.8,>=9.3'
+    """
+    name = requirements[0].name
+    extras = sorted(set().union(*(r.extras for r in requirements)))
+    specifier = functools.reduce(operator.and_, (r.specifier for r in requirements))
+    return Requirement(
+        name + (f"[{','.join(extras)}]" if extras else "") + str(specifier)
+    )
+
+
 def _multiple_entries_problem(
-    requirements: list[Requirement], *, count: int, category: Category
+    requirements: list[Requirement],
+    *,
+    count: int,
+    category: Category,
+    new_requirement: str | None = None,
 ) -> str:
     """
     Explain, and log as a warning, why a package with more than one
@@ -1097,6 +1129,11 @@ def _multiple_entries_problem(
     category : `Category`
         The category.
 
+    new_requirement : str, optional
+        The new requirement for the combined requirement (see
+        `_combined_requirement`), if one was found. It is suggested
+        in place of the combined requirement.
+
     Returns
     -------
     str
@@ -1104,23 +1141,33 @@ def _multiple_entries_problem(
     """
     name = requirements[0].name
     listed = ", ".join(sorted(f"`{r}`" for r in requirements))
+    combined = str(_combined_requirement(requirements))
+    if new_requirement is not None and Requirement(new_requirement) == Requirement(
+        combined
+    ):
+        new_requirement = None
     if len(requirements) == 1:
+        entries = f"{count} identical entries"
         short_advice = "remove the duplicates"
-        advice = "Remove the duplicates to update it."
+        advice = "Remove the duplicates to update it"
+        if new_requirement is not None:
+            advice += f" to `{new_requirement}`"
+            short_advice += f", then update it to `{new_requirement}`"
+        advice += "."
     else:
-        extras = sorted(set().union(*(r.extras for r in requirements)))
-        specifier = functools.reduce(operator.and_, (r.specifier for r in requirements))
-        combined = name + (f"[{','.join(extras)}]" if extras else "") + str(specifier)
-        short_advice = "combine them into one requirement"
-        advice = (
-            f"Combine them into one requirement, such as `{combined}`, to update it."
-        )
+        entries = f"{count} entries"
+        suggested = new_requirement or combined
+        short_advice = f"combine them into one requirement, such as `{suggested}`"
+        advice = f"Combine them into one requirement, such as `{suggested}`"
+        if new_requirement is not None:
+            advice += f" (`{combined}` with the new lower bound)"
+        advice += ", to update it."
     logger.warning(
-        f"{package_prefix(name)} There are {count} entries for {name} in the "
+        f"{package_prefix(name)} There are {entries} for {name} in the "
         f"{category.description} ({listed}), which uv add cannot update. {advice}"
     )
     return (
-        f"{count} entries in the {category.description}, which uv add cannot "
+        f"{entries} in the {category.description}, which uv add cannot "
         f"update; {short_advice}"
     )
 
@@ -1841,6 +1888,30 @@ class BumpMinimumDependencies:
         self.skipped.append(SkippedRequirement(requirement, category, reason))
         return None
 
+    def _quiet_new_requirement(
+        self, requirement: Requirement, inputs: Inputs
+    ) -> str | None:
+        """
+        Get the new requirement for a requirement that is not in
+        ``pyproject.toml``, such as one combined from several entries,
+        or `None` if it cannot be found. Nothing is logged, since the
+        entries it comes from are reported on their own.
+        """
+        logging_disabled = logger.disabled
+        logger.disabled = True
+        try:
+            return get_new_requirement_for_package(
+                requirement=requirement,
+                inputs=inputs,
+                client=self.client,
+                wheel_targets=self._targets_for(requirement, self.wheel_targets),
+                lowest_python=self.lowest_python,
+            )
+        except Exception:  # ruff:ignore[BLE001]
+            return None
+        finally:
+            logger.disabled = logging_disabled
+
     @staticmethod
     def _cannot_update(requirement: Requirement, category: Category) -> str:
         """
@@ -1949,14 +2020,18 @@ class BumpMinimumDependencies:
                 continue
 
             if entry_counts[name] > 1 and name not in problems:
+                entries = [
+                    r
+                    for r in dependencies_to_update
+                    if canonicalize_name(r.name) == name
+                ]
                 problems[name] = _multiple_entries_problem(
-                    [
-                        r
-                        for r in dependencies_to_update
-                        if canonicalize_name(r.name) == name
-                    ],
+                    entries,
                     count=entry_counts[name],
                     category=category,
+                    new_requirement=self._quiet_new_requirement(
+                        _combined_requirement(entries), inputs
+                    ),
                 )
 
             planned.append(

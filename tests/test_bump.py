@@ -1982,11 +1982,12 @@ def test_multiple_entries(
     assert set(report.failure_reasons.values()) == {
         (
             "2 entries in the project dependencies, which uv add cannot update; "
-            "combine them into one requirement"
+            "combine them into one requirement, such as `requests>=2.31`"
         ),
         (
-            "2 entries in the dependency group 'group', which uv add cannot "
-            "update; remove the duplicates"
+            "2 identical entries in the dependency group 'group', which uv add "
+            "cannot update; remove the duplicates, then update it to "
+            "`numpy>=1.26`"
         ),
     }
     assert not report.succeeded
@@ -1997,12 +1998,13 @@ def test_multiple_entries(
             "[requests] There are 2 entries for requests in the project "
             "dependencies (`requests!=2.20.0`, `requests>=2.19.1`), which uv add "
             "cannot update. Combine them into one requirement, such as "
-            "`requests!=2.20.0,>=2.19.1`, to update it."
+            "`requests>=2.31` (`requests!=2.20.0,>=2.19.1` with the new lower "
+            "bound), to update it."
         ),
         (
-            "[numpy] There are 2 entries for numpy in the dependency group "
-            "'group' (`numpy>=1.22.4`), which uv add cannot update. Remove the "
-            "duplicates to update it."
+            "[numpy] There are 2 identical entries for numpy in the dependency "
+            "group 'group' (`numpy>=1.22.4`), which uv add cannot update. Remove "
+            "the duplicates to update it to `numpy>=1.26`."
         ),
     ]
     assert (
@@ -2010,6 +2012,51 @@ def test_multiple_entries(
         "requirements with environment markers are updated only with "
         "--bump-markers."
     ) in caplog.messages
+
+
+@pytest.mark.parametrize(
+    ("entries", "new_requirement", "expected"),
+    [
+        pytest.param(
+            ["vtk<9.8", "vtk>=9.3"],
+            None,
+            "combine them into one requirement, such as `vtk<9.8,>=9.3`",
+            id="combined without new requirement",
+        ),
+        pytest.param(
+            ["vtk<9.8", "vtk>=9.3"],
+            "vtk<9.8,>=9.3",
+            "combine them into one requirement, such as `vtk<9.8,>=9.3`",
+            id="new requirement same as combined",
+        ),
+        pytest.param(
+            ["vtk<9.8", "vtk>=9.3"],
+            "vtk<9.8,>=9.4",
+            "combine them into one requirement, such as `vtk<9.8,>=9.4`",
+            id="combined with new requirement",
+        ),
+        pytest.param(
+            ["spin"], None, "remove the duplicates", id="identical without new"
+        ),
+        pytest.param(
+            ["spin"],
+            "spin>=0.13",
+            "remove the duplicates, then update it to `spin>=0.13`",
+            id="identical with new",
+        ),
+    ],
+)
+def test_multiple_entries_problem(
+    entries: list[str], new_requirement: str | None, expected: str
+) -> None:
+    """Test the advice for a package with several entries in a category."""
+    problem = bump._multiple_entries_problem(
+        [Requirement(entry) for entry in entries],
+        count=2,
+        category=bump.Category(),
+        new_requirement=new_requirement,
+    )
+    assert problem.endswith(f"which uv add cannot update; {expected}")
 
 
 def test_multiple_entries_dry_run(
