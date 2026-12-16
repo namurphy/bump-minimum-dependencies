@@ -203,3 +203,6 @@ lint.flake8-tidy-imports.ban-relative-imports = "all"
 lint.isort.known-first-party = [ "bump_minimum_dependencies" ]
 lint.pydocstyle.convention = "numpy"
 lint.pylint.max-positional-args = 6
+
+[tool.pytest]
+ini_options.addopts = [ "--doctest-modules" ]
