@@ -98,6 +98,8 @@ def _download_pyproject(
 ) -> list[Path]:
     """Download the `pyproject.toml` file from a GitHub repository.
 
+    The file is saved in `example_pyprojects/OWNER__REPO`.
+
     Parameters
     ----------
     repo_slug : str
@@ -144,8 +146,9 @@ def _download_pyproject(
         )
         return []
 
-    repo_name = repo_slug.split("/")[1]
-    output_path = Path("example_pyprojects") / repo_name
+    # Include the owner so that repositories with the same name don't
+    # overwrite each other.
+    output_path = Path("example_pyprojects") / repo_slug.replace("/", "__")
     output_path.mkdir(parents=True, exist_ok=True)
 
     dest_file = output_path / file_name
@@ -168,7 +171,7 @@ def _copy_pyproject_files(
     target_name : str
         The destination filename (e.g., "pyproject.original.toml" or
         "pyproject.result.toml").
-    root_dir : str or Path, default="."
+    root_dir : str or Path, default="example_pyprojects"
         The root directory to search from.
 
     Returns
@@ -196,26 +199,80 @@ def download_pyprojects(session: nox.Session) -> None:
     """Download `pyproject.toml` from public repositories."""
     repositories = [
         "apache/airflow",
+        "astral-sh/ruff",  # maturin, only groups
         "astropy/astropy",
+        "BerriAI/litellm",  # uv workspace, many == pins
+        "bokeh/bokeh",
+        "dask/dask",
         "django/django",
+        "encode/httpx",
         "fastapi/fastapi",
+        "fastapi/typer",  # pdm backend
+        "gammapy/gammapy",
+        "google/flax",  # markers, repeated packages
+        "gradio-app/gradio",  # dynamic dependencies
+        "holoviz/panel",
         "home-assistant/core",
+        "huggingface/transformers",  # no [project] table
+        "ibis-project/ibis",  # 27 extras
         "indygreg/python-build-standalone",
+        "ipython/ipython",
+        "jupyterlab/jupyterlab",  # [tool.pixi]
         "matplotlib/matplotlib",
+        "mitmproxy/mitmproxy",  # upper bounds on most dependencies
+        "mlflow/mlflow",  # uv workspace
+        "napari/napari",  # self-referencing extras
+        "narwhals-dev/narwhals",  # uv workspace, only extras and groups
+        "networkx/networkx",  # no required dependencies
+        "numpy/numpy",
+        "open-webui/open-webui",  # nearly all == pins, requires-python <3.13
+        "openai/openai-agents-python",  # uv workspace, many != exclusions
+        "pallets/click",
         "pallets/flask",
         "pandas-dev/pandas",
+        "paperless-ngx/paperless-ngx",  # uv project that is not a package
+        "pdm-project/pdm",  # pdm backend
         "PlasmaPy/PlasmaPy",
+        "plotly/plotly.py",
+        "prefecthq/prefect",  # self-referencing extras, requires-python upper bound
+        "psf/black",
+        "psf/requests",
+        "pyca/cryptography",
         "pydantic/pydantic",
+        "pydantic/pydantic-ai",  # uv workspace, dynamic dependencies
+        "pydata/xarray",
+        "pylint-dev/pylint",
+        "pypa/pip",
+        "pypa/setuptools",  # markers, repeated packages
+        "pypa/virtualenv",  # 20 groups
         "pytest-dev/pytest",
+        "python-attrs/attrs",
+        "python-pillow/Pillow",
         "python-poetry/poetry",
+        "python/mypy",
         "pytorch/pytorch",
         "pyvista/pyvista",
+        "Rapptz/discord.py",  # dynamic dependencies, static extras
         "scikit-image/scikit-image",
         "scikit-learn/scikit-learn",
         "scipy/scipy",
+        "spacetelescope/jwst",  # requires-python upper bound
+        "spedas/pyspedas",  # markers, repeated packages
+        "sphinx-doc/sphinx",
         "sqlalchemy/sqlalchemy",  # has had TOML parse errors
+        "statsmodels/statsmodels",
+        "sunpy/ndcube",
         "sunpy/sunpy",
+        "Textualize/rich",
+        "Textualize/textual",  # Poetry dependencies only
+        "tox-dev/tox",
+        "unslothai/unsloth",  # about 1000 requirements, mostly URLs or with markers
+        "urllib3/urllib3",  # [tool.uv.sources]
+        "vllm-project/vllm",  # dynamic dependencies
+        "wntrblm/nox",
+        "yt-dlp/yt-dlp",  # markers
         "yt-project/yt",
+        "zulip/zulip",  # uv project that is not a package
     ]
 
     for repository in repositories:
