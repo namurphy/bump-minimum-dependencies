@@ -921,8 +921,9 @@ class BumpMinimumDependencies:
 
     def _should_update(self, requirement: Requirement) -> bool:
         """
-        Return `False` for a requirement that is skipped, is a URL, is
-        the project itself, or is not among the packages to update.
+        Return `False` for a requirement that is skipped, is a URL, has
+        an entry in ``[tool.uv.sources]``, is the project itself, or is
+        not among the packages to update.
         """
         name = canonicalize_name(requirement.name)
         if _name_in(name, self.inputs.packages_to_skip):
@@ -930,6 +931,15 @@ class BumpMinimumDependencies:
 
         # Skip bumping requirements like git+https://github.com/python-poetry/poetry-core.git"
         if requirement.url:
+            return False
+
+        # Release dates on PyPI don't apply to packages from another source,
+        # and a PyPI package with the same name may be unrelated.
+        if name in self.pyproject.uv_source_names:
+            logger.debug(
+                f"{package_prefix(requirement.name)} Skipping package with an "
+                f"entry in [tool.uv.sources]."
+            )
             return False
 
         if self.project_name and _name_in(name, [self.project_name]):

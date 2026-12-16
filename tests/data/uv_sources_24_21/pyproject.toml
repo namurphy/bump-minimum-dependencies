@@ -1,0 +1,25 @@
+[project]
+name = "uv-sources"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+  "numpy>=1.22.4",  # from git
+  "plasmapy>=0.3.1",
+  "requests>=2.19.1",
+]
+
+[dependency-groups]
+group = [
+  "astropy",  # from an explicit index, spelled differently in [tool.uv.sources]
+  "numpy>=1.22.4",
+  "plasmapy>=0.3.1",
+]
+
+[[tool.uv.index]]
+name = "custom"
+url = "https://example.com/simple"
+explicit = true
+
+[tool.uv.sources]
+numpy = { git = "https://github.com/numpy/numpy" }
+AstroPy = { index = "custom" }

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import NormalizedName, canonicalize_name
 
 
 class PyProject:
@@ -88,3 +89,15 @@ class PyProject:
                     dependency_groups[group].add(Requirement(dependency))
 
         return dependency_groups
+
+    @functools.cached_property
+    def uv_source_names(self) -> frozenset[NormalizedName]:
+        """
+        Normalized names of the packages with an entry in
+        ``[tool.uv.sources]``, such as a git repository, a local path, a
+        workspace member, or a package index.
+        """
+        sources = self.pyproject.get("tool", {}).get("uv", {}).get("sources", {})
+        if not isinstance(sources, dict):
+            return frozenset()
+        return frozenset(canonicalize_name(name) for name in sources)

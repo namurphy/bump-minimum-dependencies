@@ -30,7 +30,9 @@ Usage: bump-minimum-dependencies [OPTIONS]
 
   Existing requirements will not be changed when the new minimum version is
   incompatible with old requirements, a requirement has markers, or there are
-  multiple `!=` exclusions in the combined requirement.
+  multiple `!=` exclusions in the combined requirement. Requirements for the
+  project itself, requirements given by a URL, and packages with an entry in
+  `[tool.uv.sources]` are skipped.
 
   "Groups" refers to dependency groups while "extras" refers to categories of
   optional dependencies.

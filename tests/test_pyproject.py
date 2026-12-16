@@ -39,3 +39,17 @@ def test_dependency_group_names(simple_pyproject: PyProject) -> None:  # ruff:ig
 
 def test_optional_category_names(simple_pyproject: PyProject) -> None:  # ruff:ignore[D103]
     assert simple_pyproject.optional_category_names == ["optional"]
+
+
+def test_uv_source_names(tmp_path: Path) -> None:
+    """Test that names in [tool.uv.sources] are normalized."""
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text(
+        '[tool.uv.sources]\nNumPy = { git = "https://github.com/numpy/numpy" }\n'
+        "foo_bar = { workspace = true }\n"
+    )
+    assert PyProject(pyproject_file).uv_source_names == {"numpy", "foo-bar"}
+
+
+def test_uv_source_names_none(simple_pyproject: PyProject) -> None:  # ruff:ignore[D103]
+    assert simple_pyproject.uv_source_names == frozenset()
