@@ -583,6 +583,47 @@ def test_select_minimum_version_wheels_by_target(  # ruff:ignore[D103]
     assert result == Version(expected)
 
 
+@pytest.mark.parametrize(
+    ("releases", "with_wheels", "expected", "warned"),
+    [
+        pytest.param(WHEEL_RELEASES, {"1.2.0"}, "1.2.0", False, id="before cooldown"),
+        pytest.param(WHEEL_RELEASES, {"1.3.0"}, "1.3.0", True, id="next minor"),
+        pytest.param(WHEEL_RELEASES, {"1.1.3"}, "1.1.3", True, id="micro"),
+        pytest.param(
+            {"2.0.0": "2025-02-01", "2.1.0": "2025-03-01"},
+            {"2.1.0"},
+            "2.1.0",
+            False,
+            id="every release in cooldown period",
+        ),
+    ],
+)
+def test_select_minimum_version_warns_about_cooldown(  # ruff:ignore[D103]
+    caplog: pytest.LogCaptureFixture,
+    releases: dict[str, str],
+    with_wheels: set[str],
+    expected: str,
+    warned: bool,  # ruff:ignore[FBT001]
+) -> None:
+    # Wheels push the selection into the cooldown period only when the
+    # selection by date alone was before it.
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        result = bump.select_minimum_version(
+            {Version(v): dt.date.fromisoformat(d) for v, d in releases.items()},
+            drop_date=DROP_DATE,
+            cooldown_date=COOLDOWN_DATE,
+            prefix="[a]",
+            missing_wheels=lambda v: [] if str(v) in with_wheels else ["x"],
+        )
+    assert result == Version(expected)
+    warning = (
+        f"[a] Selecting {expected} ({releases[expected]}), which is in the "
+        f"cooldown period that starts on 2025-01-01, since no earlier release "
+        f"has wheels for all wheel targets."
+    )
+    assert [r.message for r in caplog.records] == ([warning] if warned else [])
+
+
 def test_select_minimum_version_names_missing_wheels(  # ruff:ignore[D103]
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1192,5 +1233,10 @@ def test_require_wheels_ignores_platform_without_wheels(  # ruff:ignore[D103]
         (
             "[a] No release has wheels for CPython 3.13 on windows-amd64, so "
             "wheels are checked only for the other targets."
-        )
+        ),
+        (
+            "[a] Selecting 1.2 (2025-01-01), which is in the cooldown period "
+            "that starts on 2024-04-01, since no earlier release has wheels for "
+            "all wheel targets."
+        ),
     ]

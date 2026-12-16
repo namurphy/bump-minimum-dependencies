@@ -336,6 +336,8 @@ def select_minimum_version(
     its first release with wheels. Targets that no release has wheels
     for are not checked. When no release has wheels for all of the
     other targets, wheels are not checked at all.
+    A warning is logged when this selects a release made on or after
+    ``cooldown_date``, but the selection without wheels would not have.
 
     Parameters
     ----------
@@ -415,11 +417,22 @@ def select_minimum_version(
                 f"{prefix} Skipping {unchecked!s}, which has no wheels for "
                 f"{', '.join(str(target) for target in missing)}."
             )
-        releases = {
+        with_wheels = {
             version: release_date
             for version, release_date in releases.items()
             if not missing_wheels(version)
         }
+        selected = _select_by_date(
+            with_wheels, drop_date=drop_date, cooldown_date=cooldown_date, prefix=prefix
+        )
+        if releases[unchecked] < cooldown_date <= releases[selected]:
+            logger.warning(
+                f"{prefix} Selecting {selected!s} ({releases[selected].isoformat()}), "
+                f"which is in the cooldown period that starts on "
+                f"{cooldown_date.isoformat()}, since no earlier release has wheels "
+                f"for all wheel targets."
+            )
+        return selected
 
     return _select_by_date(
         releases, drop_date=drop_date, cooldown_date=cooldown_date, prefix=prefix
