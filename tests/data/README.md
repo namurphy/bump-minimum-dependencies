@@ -40,3 +40,13 @@ RECORD_PYPI=numpy,scipy uv run pytest tests/test_bump.py -k test_case_name
 ```
 
 Then commit the new files in `tests/data/pypi/`. To refresh every recorded response, run the whole test suite with `RECORD_PYPI=1`; expected results may change if packages were released or yanked since they were recorded. Recorded responses include every wheel that is not yanked, so refreshing a package with many wheels, such as NumPy, makes its file several hundred kilobytes.
+
+## Updating expected results
+
+When a change in behavior is intended to change the expected results, run the tests with `UPDATE_EXPECTED=1` to write each case's actual result to its `pyproject.expected.toml` instead of failing:
+
+```shell
+UPDATE_EXPECTED=1 uv run pytest tests/test_bump.py -k test_bumping_minimum_requirements
+```
+
+Then review every change with `git diff tests/data/` before committing it, since the test passes whatever the new result is. Write the expected file for a new case by hand, as above, so that it checks the tool rather than repeating its output.

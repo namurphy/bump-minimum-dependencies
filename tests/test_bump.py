@@ -1,7 +1,9 @@
 """Test bump.py."""
 
 import datetime as dt
+import difflib
 import logging
+import os
 import shutil
 import subprocess
 import typing
@@ -25,40 +27,32 @@ from bump_minimum_dependencies.wheels import wheel_targets
 DEFAULT_TEST_VERBOSITY = "DEBUG"
 
 
-def get_errmsg_from_file_comparison(  # ruff:ignore[D103]
-    pyproject: Path,
-    expected_pyproject: Path,
-    subdir: str,
-) -> str | None:
-    with pyproject.open() as f1:
-        actual = f1.readlines()
+def pyproject_diff(actual: Path, expected: Path) -> str | None:
+    """
+    Compare an updated ``pyproject.toml`` with the expected one.
 
-    with expected_pyproject.open() as f2:
-        expected = f2.readlines()
+    Parameters
+    ----------
+    actual : Path
+        The ``pyproject.toml`` after the run.
+    expected : Path
+        The expected ``pyproject.toml``.
 
-    error_messages = []
-
-    if len(actual) != len(expected):
-        error_messages.append("Length of files do not match.")
-
-    for line, (actual_line, expected_line) in enumerate(
-        zip(actual, expected, strict=False)
-    ):
-        if actual_line != expected_line:
-            actual_line = actual_line.removesuffix("\n")  # ruff: ignore[PLW2901]
-            expected_line = expected_line.removesuffix("\n")  # ruff: ignore[PLW2901]
-            error_messages.append(
-                f"Line {line + 1}\n"
-                f"  Result:   {actual_line}\n  Expected: {expected_line}\n"
-            )
-
-    if not error_messages:
-        return None
-
-    return (
-        f"Mismatch between updated and expected pyproject.toml for {subdir = !r}.\n\n"
-        + "\n".join(error_messages[:12])
+    Returns
+    -------
+    str or None
+        A unified diff from the expected to the actual file, or `None`
+        if they match.
+    """
+    diff = "".join(
+        difflib.unified_diff(
+            expected.read_text().splitlines(keepends=True),
+            actual.read_text().splitlines(keepends=True),
+            fromfile=str(expected),
+            tofile="actual",
+        )
     )
+    return diff or None
 
 
 def case(
@@ -187,8 +181,15 @@ def test_bumping_minimum_requirements(  # ruff:ignore[D103,PLR0913,PLR0917]
     bumper = bump.BumpMinimumDependencies(inputs=inputs)
     bumper.run()
 
-    if errmsg := get_errmsg_from_file_comparison(pyproject, expected_pyproject, subdir):
-        pytest.fail(reason=f"{errmsg}\n\nNote: {note}" if note else errmsg)
+    diff = pyproject_diff(pyproject, expected_pyproject)
+    if diff and os.environ.get("UPDATE_EXPECTED") == "1":
+        shutil.copy(pyproject, expected_pyproject)
+    elif diff:
+        reason = (
+            f"pyproject.toml does not match the expected result:\n\n{diff}\n"
+            f"If the new result is intended, run with UPDATE_EXPECTED=1 to save it."
+        )
+        pytest.fail(reason=f"{reason}\nNote: {note}" if note else reason)
 
 
 @pytest.mark.parametrize(
