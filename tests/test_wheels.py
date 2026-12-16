@@ -1,11 +1,15 @@
 """Test wheels.py."""
 
+import datetime as dt
+
 import pytest
 
+from bump_minimum_dependencies.utils import ReleaseFile
 from bump_minimum_dependencies.wheels import (
     DEFAULT_PLATFORMS,
     PLATFORMS,
     WheelTarget,
+    allows_python,
     has_compatible_wheel,
     lowest_python_version,
     missing_wheel_targets,
@@ -111,3 +115,54 @@ def test_missing_wheel_targets() -> None:  # ruff:ignore[D103]
         WheelTarget((3, 13), "macos-arm64"),
     ]
     assert missing_wheel_targets([], []) == []
+
+
+@pytest.mark.parametrize(
+    ("requires_python", "python_version", "expected"),
+    [
+        (None, (3, 13), True),
+        ("", (3, 13), True),
+        (">=3.12", (3, 13), True),
+        (">=3.14", (3, 13), False),
+        (">=3.13.1", (3, 13), True),
+        ("<3.13", (3, 13), False),
+        (">=2.7,!=3.0.*,!=3.1.*", (3, 1), False),
+        (">=3.6.*", (3, 13), True),  # invalid specifier
+    ],
+)
+def test_allows_python(  # ruff:ignore[D103]
+    requires_python: str | None,
+    python_version: tuple[int, int],
+    expected: bool,  # ruff:ignore[FBT001]
+) -> None:
+    assert allows_python(requires_python, python_version) is expected
+
+
+@pytest.mark.parametrize(
+    ("requires_python", "expected"),
+    [
+        pytest.param(None, [], id="no Requires-Python"),
+        pytest.param(">=3.13", [], id="allows target"),
+        pytest.param(">=3.14", ["linux-x86_64", "windows-amd64"], id="excludes target"),
+    ],
+)
+def test_missing_wheel_targets_requires_python(  # ruff:ignore[D103]
+    requires_python: str | None, expected: list[str]
+) -> None:
+    files = [
+        ReleaseFile("a-1.0-py3-none-any.whl", dt.date(2025, 1, 1), requires_python),
+        ReleaseFile("a-1.0.tar.gz", dt.date(2025, 1, 1)),
+    ]
+    targets = wheel_targets(">=3.13", ["linux-x86_64", "windows-amd64"])
+    assert [t.platform for t in missing_wheel_targets(files, targets)] == expected
+
+
+def test_missing_wheel_targets_any_wheel_allows() -> None:  # ruff:ignore[D103]
+    files = [
+        ReleaseFile("a-1.0-py3-none-any.whl", dt.date(2025, 1, 1), ">=3.14"),
+        ReleaseFile("a-1.0-cp313-cp313-win_amd64.whl", dt.date(2025, 1, 1), ">=3.13"),
+    ]
+    targets = wheel_targets(">=3.13", ["linux-x86_64", "windows-amd64"])
+    assert missing_wheel_targets(files, targets) == [
+        WheelTarget((3, 13), "linux-x86_64")
+    ]

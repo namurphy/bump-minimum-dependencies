@@ -4,6 +4,7 @@ __all__ = [
     "DEFAULT_PLATFORMS",
     "PLATFORMS",
     "WheelTarget",
+    "allows_python",
     "has_compatible_wheel",
     "lowest_python_version",
     "missing_wheel_targets",
@@ -14,10 +15,12 @@ import functools
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from packaging.specifiers import SpecifierSet
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.tags import Tag, compatible_tags, cpython_tags, mac_platforms
 from packaging.utils import InvalidWheelFilename, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
+
+from bump_minimum_dependencies.utils import ReleaseFile
 
 _MANYLINUX_GLIBC_MINOR = 28
 """Wheels built for glibc 2.28 (``manylinux_2_28``) or older are accepted."""
@@ -171,11 +174,64 @@ def lowest_python_version(requires_python: SpecifierSet | str) -> tuple[int, int
     """
     specifier = SpecifierSet(str(requires_python))
     for minor in range(_MAX_PYTHON3_MINOR + 1):
-        micros = (Version(f"3.{minor}.{micro}") for micro in range(_MAX_MICRO + 1))
-        if any(specifier.contains(version) for version in micros):
+        if _allows_minor(specifier, (3, minor)):
             return (3, minor)
     msg = f"Requires-Python {str(requires_python)!r} allows no version of Python 3."
     raise ValueError(msg)
+
+
+def _allows_minor(specifier: SpecifierSet, python_version: tuple[int, int]) -> bool:
+    """
+    Return `True` if a specifier allows any micro version of a minor
+    version of Python.
+    """
+    major, minor = python_version
+    return any(
+        specifier.contains(Version(f"{major}.{minor}.{micro}"))
+        for micro in range(_MAX_MICRO + 1)
+    )
+
+
+@functools.cache
+def allows_python(requires_python: str | None, python_version: tuple[int, int]) -> bool:
+    """
+    Check whether a ``Requires-Python`` specifier allows a minor version
+    of Python.
+
+    A minor version is allowed when any of its micro versions is. Upper
+    bounds count too, as they do for installers such as pip.
+
+    Parameters
+    ----------
+    requires_python : str or `None`
+        The ``Requires-Python`` specifier of a file. A missing or
+        invalid specifier allows every version, since installers
+        cannot apply it either.
+
+    python_version : tuple of int
+        The major and minor version, such as ``(3, 13)``.
+
+    Returns
+    -------
+    bool
+        `True` if the specifier allows the version.
+
+    Examples
+    --------
+    >>> allows_python(">=3.14", (3, 13))
+    False
+    >>> allows_python(">=3.10.2", (3, 10))
+    True
+    >>> allows_python(None, (3, 13))
+    True
+    """
+    if not requires_python:
+        return True
+    try:
+        specifier = SpecifierSet(requires_python)
+    except InvalidSpecifier:
+        return True
+    return _allows_minor(specifier, python_version)
 
 
 def wheel_targets(
@@ -214,32 +270,48 @@ def wheel_targets(
     return [WheelTarget(python_version, platform) for platform in platforms]
 
 
-def _wheel_tags(filenames: Iterable[str]) -> set[Tag]:
-    """Get the tags of the wheels among some filenames."""
-    tags: set[Tag] = set()
-    for filename in filenames:
+def _wheels(
+    files: Iterable[str | ReleaseFile],
+) -> list[tuple[frozenset[Tag], str | None]]:
+    """
+    Get the tags and ``Requires-Python`` of each wheel among some files.
+    Files that are not wheels, and wheels with invalid names, are left
+    out.
+    """
+    wheels: list[tuple[frozenset[Tag], str | None]] = []
+    for file in files:
+        if isinstance(file, ReleaseFile):
+            filename, requires_python = file.filename, file.requires_python
+        else:
+            filename, requires_python = file, None
         if not filename.endswith(".whl"):
             continue
         try:
-            tags |= parse_wheel_filename(filename)[3]
+            tags = parse_wheel_filename(filename)[3]
         except (InvalidVersion, InvalidWheelFilename):
             continue
-    return tags
+        wheels.append((tags, requires_python))
+    return wheels
 
 
 def missing_wheel_targets(
-    filenames: Iterable[str],
+    files: Iterable[str | ReleaseFile],
     targets: Iterable[WheelTarget],
 ) -> list[WheelTarget]:
     """
     Get the targets that none of the wheels of a release can be
     installed on.
 
+    A wheel can be installed on a target when one of its tags is
+    supported there and its ``Requires-Python``, if known, allows the
+    target's Python version.
+
     Parameters
     ----------
-    filenames : iterable of str
-        The names of the files of one release. Files that are not
-        wheels, and wheels with invalid names, are ignored.
+    files : iterable of str or `~bump_minimum_dependencies.utils.ReleaseFile`
+        The files of one release, or their names when their
+        ``Requires-Python`` is not known. Files that are not wheels,
+        and wheels with invalid names, are ignored.
 
     targets : iterable of `WheelTarget`
         The targets to check.
@@ -258,12 +330,20 @@ def missing_wheel_targets(
     ... ]
     ['CPython 3.12 on linux-x86_64']
     """
-    tags = _wheel_tags(filenames)
-    return [target for target in targets if tags.isdisjoint(target.tags)]
+    wheels = _wheels(files)
+    return [
+        target
+        for target in targets
+        if not any(
+            not tags.isdisjoint(target.tags)
+            and allows_python(requires_python, target.python_version)
+            for tags, requires_python in wheels
+        )
+    ]
 
 
 def has_compatible_wheel(
-    filenames: Iterable[str],
+    files: Iterable[str | ReleaseFile],
     targets: Iterable[WheelTarget],
 ) -> bool:
     """
@@ -272,8 +352,9 @@ def has_compatible_wheel(
 
     Parameters
     ----------
-    filenames : iterable of str
-        The names of the files of one release.
+    files : iterable of str or `~bump_minimum_dependencies.utils.ReleaseFile`
+        The files of one release, or their names. See
+        `missing_wheel_targets`.
 
     targets : iterable of `WheelTarget`
         The targets to check.
@@ -290,4 +371,4 @@ def has_compatible_wheel(
     >>> has_compatible_wheel(["a-1.0.tar.gz"], wheel_targets(">=3.13"))
     False
     """
-    return not missing_wheel_targets(filenames, targets)
+    return not missing_wheel_targets(files, targets)

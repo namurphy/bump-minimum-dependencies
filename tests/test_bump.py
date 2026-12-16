@@ -555,7 +555,7 @@ def test_select_minimum_version_wheels(  # ruff:ignore[D103]
         drop_date=DROP_DATE,
         cooldown_date=COOLDOWN_DATE,
         wheels=wheels,
-        has_wheels=lambda version: str(version) in with_wheels,
+        missing_wheels=lambda version: [] if str(version) in with_wheels else ["x"],
     )
     assert result == Version(expected)
 
@@ -563,6 +563,11 @@ def test_select_minimum_version_wheels(  # ruff:ignore[D103]
 def test_select_minimum_version_wheels_warns_when_kept(  # ruff:ignore[D103]
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    def missing_wheels(version: Version) -> list[str]:
+        if version == Version("1.2.0"):
+            return []
+        return ["CPython 3.13 on linux-x86_64", "CPython 3.13 on macos-arm64"]
+
     releases = {Version(v): dt.date.fromisoformat(d) for v, d in WHEEL_RELEASES.items()}
     with caplog.at_level(logging.WARNING, logger=logger.name):
         bump.select_minimum_version(
@@ -570,13 +575,17 @@ def test_select_minimum_version_wheels_warns_when_kept(  # ruff:ignore[D103]
             drop_date=DROP_DATE,
             cooldown_date=COOLDOWN_DATE,
             wheels="prefer",
-            has_wheels=lambda version: version == Version("1.2.0"),
+            missing_wheels=missing_wheels,
         )
+    assert (
+        "1.1.0 has no wheels for CPython 3.13 on linux-x86_64, "
+        "CPython 3.13 on macos-arm64"
+    ) in caplog.text
     assert "Keeping 1.1.0" in caplog.text
 
 
-def test_select_minimum_version_wheels_needs_has_wheels() -> None:  # ruff:ignore[D103]
-    with pytest.raises(ValueError, match="has_wheels is required"):
+def test_select_minimum_version_wheels_needs_missing_wheels() -> None:  # ruff:ignore[D103]
+    with pytest.raises(ValueError, match="missing_wheels is required"):
         bump.select_minimum_version(
             {Version("1.0"): DROP_DATE},
             drop_date=DROP_DATE,
