@@ -59,6 +59,65 @@ def test_default_platforms_are_known() -> None:  # ruff:ignore[D103]
 
 
 @pytest.mark.parametrize(
+    ("filename", "platform", "expected"),
+    [
+        ("a-1.0-cp313-cp313-musllinux_1_2_x86_64.whl", "linux-musl-x86_64", True),
+        ("a-1.0-cp313-cp313-musllinux_1_1_aarch64.whl", "linux-musl-aarch64", True),
+        ("a-1.0-cp313-cp313-musllinux_1_3_x86_64.whl", "linux-musl-x86_64", False),
+        ("a-1.0-cp313-cp313-manylinux_2_17_x86_64.whl", "linux-musl-x86_64", False),
+        ("a-1.0-cp313-cp313-musllinux_1_2_x86_64.whl", "linux-x86_64", False),
+        ("a-1.0-cp313-cp313-win_arm64.whl", "windows-arm64", True),
+        ("a-1.0-cp313-cp313-win_arm64.whl", "windows-amd64", False),
+        ("a-1.0-cp313-cp313-win_amd64.whl", "windows-arm64", False),
+    ],
+)
+def test_opt_in_platforms(  # ruff:ignore[D103]
+    filename: str,
+    platform: str,
+    expected: bool,  # ruff:ignore[FBT001]
+) -> None:
+    assert (
+        has_compatible_wheel([filename], wheel_targets(">=3.13", [platform]))
+        is expected
+    )
+
+
+def test_opt_in_platforms_are_not_default() -> None:  # ruff:ignore[D103]
+    assert not {"linux-musl-x86_64", "linux-musl-aarch64", "windows-arm64"} & set(
+        DEFAULT_PLATFORMS
+    )
+
+
+@pytest.mark.parametrize(
+    ("filename", "free_threaded", "expected"),
+    [
+        ("a-1.0-cp313-cp313t-manylinux_2_17_x86_64.whl", True, True),
+        ("a-1.0-cp313-cp313t-manylinux_2_17_x86_64.whl", False, False),
+        ("a-1.0-cp313-cp313-manylinux_2_17_x86_64.whl", True, False),
+        ("a-1.0-cp310-abi3-manylinux_2_17_x86_64.whl", True, False),
+        ("a-1.0-cp310-abi3-manylinux_2_17_x86_64.whl", False, True),
+        ("a-1.0-py3-none-any.whl", True, True),
+    ],
+)
+def test_free_threaded_target(  # ruff:ignore[D103]
+    filename: str,
+    free_threaded: bool,  # ruff:ignore[FBT001]
+    expected: bool,  # ruff:ignore[FBT001]
+) -> None:
+    target = WheelTarget((3, 13), "linux-x86_64", free_threaded=free_threaded)
+    assert has_compatible_wheel([filename], [target]) is expected
+
+
+def test_wheel_targets_free_threaded() -> None:  # ruff:ignore[D103]
+    assert wheel_targets(">=3.11", ["windows-amd64"], free_threaded=True) == [
+        WheelTarget((3, 11), "windows-amd64"),
+        WheelTarget((3, 13), "windows-amd64", free_threaded=True),
+    ]
+    with pytest.raises(ValueError, match="free-threaded build"):
+        wheel_targets("<3.13", free_threaded=True)
+
+
+@pytest.mark.parametrize(
     ("platform", "filename", "expected"),
     [
         ("linux-x86_64", "a-1.0-py3-none-any.whl", True),

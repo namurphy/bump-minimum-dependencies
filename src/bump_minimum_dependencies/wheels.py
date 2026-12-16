@@ -32,6 +32,9 @@ _MANYLINUX_GLIBC_MINOR = 28
 _MACOS_VERSION = (14, 0)
 """Wheels built for macOS 14 or older are accepted."""
 
+_MUSLLINUX_MUSL_MINOR = 2
+"""Wheels built for musl 1.2 (``musllinux_1_2``) or older are accepted."""
+
 # Legacy manylinux tags and the glibc minor version each is an alias for,
 # from PEP 600.
 _LEGACY_MANYLINUX = {"manylinux2014": 17, "manylinux2010": 12, "manylinux1": 5}
@@ -63,34 +66,63 @@ def _manylinux_platforms(arch: str) -> list[str]:
     return platforms
 
 
+def _musllinux_platforms(arch: str) -> list[str]:
+    """
+    Get the musllinux platform tags compatible with musl 1.2 on an
+    architecture, newest first.
+
+    Examples
+    --------
+    >>> _musllinux_platforms("x86_64")
+    ['musllinux_1_2_x86_64', 'musllinux_1_1_x86_64', 'musllinux_1_0_x86_64']
+    """
+    return [
+        f"musllinux_1_{minor}_{arch}" for minor in range(_MUSLLINUX_MUSL_MINOR, -1, -1)
+    ]
+
+
 PLATFORMS: dict[str, tuple[str, ...]] = {
     "linux-x86_64": tuple(_manylinux_platforms("x86_64")),
     "linux-aarch64": tuple(_manylinux_platforms("aarch64")),
+    "linux-musl-x86_64": tuple(_musllinux_platforms("x86_64")),
+    "linux-musl-aarch64": tuple(_musllinux_platforms("aarch64")),
     "macos-arm64": tuple(mac_platforms(_MACOS_VERSION, "arm64")),
     "macos-x86_64": tuple(mac_platforms(_MACOS_VERSION, "x86_64")),
     "windows-amd64": ("win_amd64",),
+    "windows-arm64": ("win_arm64",),
 }
 """
 The platform tags accepted for each named platform.
 
 Linux platforms accept manylinux wheels for glibc 2.28 or older, and
-macOS platforms accept wheels for macOS 14 or older.
+``linux-musl`` platforms (such as Alpine Linux) accept musllinux wheels
+for musl 1.2 or older. macOS platforms accept wheels for macOS 14 or
+older.
 """
 
 DEFAULT_PLATFORMS: tuple[str, ...] = ("linux-x86_64", "macos-arm64", "windows-amd64")
 """The platforms checked when none are given."""
 
 
+_FREE_THREADED_PYTHON: tuple[int, int] = (3, 13)
+"""The first version of CPython with a free-threaded build."""
+
+
 @functools.cache
-def _target_tags(python_version: tuple[int, int], platform: str) -> frozenset[Tag]:
+def _target_tags(
+    python_version: tuple[int, int], platform: str, *, free_threaded: bool = False
+) -> frozenset[Tag]:
     """Get the wheel tags that CPython supports on a named platform."""
     platform_tags = PLATFORMS[platform]
     interpreter = f"cp{python_version[0]}{python_version[1]}"
+    # The free-threaded build has its own ABI, such as cp313t, and packaging
+    # leaves out the abi3 tags that it cannot use.
+    abi = f"{interpreter}t" if free_threaded else interpreter
     return frozenset(
         [
             # The ABI is given explicitly, since otherwise packaging uses
             # the build flags of the running interpreter.
-            *cpython_tags(python_version, [interpreter], platform_tags),
+            *cpython_tags(python_version, [abi], platform_tags),
             *compatible_tags(python_version, interpreter, platform_tags),
         ]
     )
@@ -105,10 +137,13 @@ class WheelTarget:
     ----------
     python_version : tuple of int
         The major and minor version of CPython, such as ``(3, 13)``.
-        The free-threaded build is not included.
 
     platform : str
         A key of `PLATFORMS`, such as ``"linux-x86_64"``.
+
+    free_threaded : bool, optional
+        Whether the target is the free-threaded build of CPython,
+        which is available from Python 3.13.
 
     Raises
     ------
@@ -121,10 +156,19 @@ class WheelTarget:
     >>> target = WheelTarget((3, 13), "windows-amd64")
     >>> Tag("cp310", "abi3", "win_amd64") in target.tags
     True
+
+    The free-threaded build cannot use ``abi3`` wheels:
+
+    >>> free_threaded = WheelTarget((3, 13), "windows-amd64", free_threaded=True)
+    >>> str(free_threaded)
+    'CPython 3.13t on windows-amd64'
+    >>> Tag("cp310", "abi3", "win_amd64") in free_threaded.tags
+    False
     """
 
     python_version: tuple[int, int]
     platform: str
+    free_threaded: bool = False
 
     def __post_init__(self) -> None:
         """Check that the platform is known."""
@@ -136,12 +180,15 @@ class WheelTarget:
     def __str__(self) -> str:
         """Describe the target, such as ``CPython 3.13 on windows-amd64``."""
         major, minor = self.python_version
-        return f"CPython {major}.{minor} on {self.platform}"
+        suffix = "t" if self.free_threaded else ""
+        return f"CPython {major}.{minor}{suffix} on {self.platform}"
 
     @property
     def tags(self) -> frozenset[Tag]:
         """The wheel tags that this target can install."""
-        return _target_tags(self.python_version, self.platform)
+        return _target_tags(
+            self.python_version, self.platform, free_threaded=self.free_threaded
+        )
 
 
 def lowest_python_version(requires_python: SpecifierSet | str) -> tuple[int, int]:
@@ -257,6 +304,8 @@ def allows_python(
 def wheel_targets(
     requires_python: SpecifierSet | str,
     platforms: Iterable[str] = DEFAULT_PLATFORMS,
+    *,
+    free_threaded: bool = False,
 ) -> list[WheelTarget]:
     """
     Get the targets that a release must have wheels for: the lowest
@@ -270,24 +319,72 @@ def wheel_targets(
     platforms : iterable of str, optional
         Keys of `PLATFORMS`. Defaults to `DEFAULT_PLATFORMS`.
 
+    free_threaded : bool, optional
+        If `True`, also add a target on each platform for the
+        free-threaded build of the lowest version of Python that the
+        project supports and that has one (3.13 or newer).
+
     Returns
     -------
     list of `WheelTarget`
-        One target for each platform.
+        One target for each platform, followed by the free-threaded
+        targets, if any.
 
     Raises
     ------
     ValueError
-        If ``requires_python`` allows no version of Python 3, or a
+        If ``requires_python`` allows no version of Python 3, or, with
+        ``free_threaded``, no version with a free-threaded build, or a
         platform is not a key of `PLATFORMS`.
 
     Examples
     --------
     >>> [str(target) for target in wheel_targets(">=3.12", ["linux-x86_64"])]
     ['CPython 3.12 on linux-x86_64']
+    >>> [
+    ...     str(target)
+    ...     for target in wheel_targets(">=3.12", ["linux-x86_64"], free_threaded=True)
+    ... ]
+    ['CPython 3.12 on linux-x86_64', 'CPython 3.13t on linux-x86_64']
     """
+    platforms = tuple(platforms)
     python_version = lowest_python_version(requires_python)
-    return [WheelTarget(python_version, platform) for platform in platforms]
+    targets = [WheelTarget(python_version, platform) for platform in platforms]
+    if free_threaded:
+        free_threaded_python = _lowest_free_threaded_python(requires_python)
+        targets.extend(
+            WheelTarget(free_threaded_python, platform, free_threaded=True)
+            for platform in platforms
+        )
+    return targets
+
+
+def _lowest_free_threaded_python(
+    requires_python: SpecifierSet | str,
+) -> tuple[int, int]:
+    """
+    Get the lowest minor version of Python that a ``Requires-Python``
+    specifier allows and that has a free-threaded build.
+
+    Examples
+    --------
+    >>> _lowest_free_threaded_python(">=3.14")
+    (3, 14)
+    >>> _lowest_free_threaded_python("<3.13")
+    Traceback (most recent call last):
+    ...
+    ValueError: Requires-Python '<3.13' allows no version of Python with a free-threaded build (3.13 or newer).
+    """
+    specifier = SpecifierSet(str(requires_python))
+    major, first_minor = _FREE_THREADED_PYTHON
+    for minor in range(first_minor, _MAX_PYTHON3_MINOR + 1):
+        if _allows_minor(specifier, (major, minor)):
+            return (major, minor)
+    msg = (
+        f"Requires-Python {str(requires_python)!r} allows no version of Python "
+        f"with a free-threaded build ({major}.{first_minor} or newer)."
+    )
+    raise ValueError(msg)
 
 
 def _wheels(

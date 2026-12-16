@@ -52,6 +52,23 @@ def test_plan_reports_missing_wheels(  # ruff:ignore[D103]
     assert [planned.missing_wheels for planned in plan] == [expected]
 
 
+def test_plan_reports_missing_wheels_on_wheel_platforms(  # ruff:ignore[D103]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    freezer.move_to("2026-06-15")
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(PYPROJECT.format(requires_python='requires-python = ">=3.13"'))
+    monkeypatch.chdir(tmp_path)
+    plan = bump.BumpMinimumDependencies(
+        Inputs(wheel_platform=["macos-x86_64", "linux-aarch64"])
+    ).plan()
+    assert [planned.missing_wheels for planned in plan] == [
+        ("macos-x86_64", "linux-aarch64")
+    ]
+
+
 def test_plan_without_requires_python(  # ruff:ignore[D103]
     tmp_path: Path,
     monkeypatch: MonkeyPatch,

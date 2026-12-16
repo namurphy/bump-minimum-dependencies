@@ -150,10 +150,11 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     default=[],
     type=click.Choice(list(PLATFORMS)),
     help=(
-        "A platform to check for wheels with --require-wheels. Can be used multiple "
-        f"times. Defaults to {', '.join(DEFAULT_PLATFORMS)}. Linux platforms "
-        "accept manylinux wheels for glibc 2.28 or older, and macOS platforms "
-        "accept wheels for macOS 14 or older."
+        "A platform to check for wheels, with --require-wheels and in the summary "
+        "table's Wheels column. Can be used multiple times. Defaults to "
+        f"{', '.join(DEFAULT_PLATFORMS)}. Linux platforms accept manylinux wheels "
+        "for glibc 2.28 or older, linux-musl platforms accept musllinux wheels for "
+        "musl 1.2 or older, and macOS platforms accept wheels for macOS 14 or older."
     ),
     multiple=True,
 )
@@ -166,6 +167,17 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
         "Python version allowed by project.requires-python. By default they "
         "are left out, because uv cannot lock a project with them. Upper "
         "bounds in Requires-Python are ignored, as uv does."
+    ),
+)
+@click.option(
+    "--free-threaded",
+    default=False,
+    is_flag=True,
+    help=(
+        "With --require-wheels, also require wheels for the free-threaded build "
+        "of CPython, on each --wheel-platform, for the lowest Python version "
+        "allowed by project.requires-python that has one (3.13 or newer). The "
+        "summary table's Wheels column doesn't include them."
     ),
 )
 @click.option(
@@ -198,6 +210,7 @@ def main(  # ruff:ignore[PLR0913]
     require_wheels: bool,
     wheel_platform: tuple[str, ...] | list[str],
     ignore_requires_python: bool,
+    free_threaded: bool,
     verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"],
 ) -> None:
     """
@@ -225,8 +238,8 @@ def main(  # ruff:ignore[PLR0913]
     """
     configure_logging(verbosity)
 
-    if wheel_platform and not require_wheels:
-        msg = "--wheel-platform needs --require-wheels."
+    if free_threaded and not require_wheels:
+        msg = "--free-threaded needs --require-wheels."
         raise click.ClickException(msg)
 
     if cooldown_months > drop_months:
@@ -260,6 +273,7 @@ def main(  # ruff:ignore[PLR0913]
         require_wheels=require_wheels,
         wheel_platform=wheel_platform,
         ignore_requires_python=ignore_requires_python,
+        free_threaded=free_threaded,
     )
 
     try:

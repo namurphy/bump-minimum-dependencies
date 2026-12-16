@@ -60,6 +60,11 @@ def test_dates(freezer) -> None:  # ruff:ignore[ANN001]
     assert inputs.cooldown_date == dt.date(2024, 12, 31)
 
 
+def test_free_threaded_default() -> None:  # ruff:ignore[D103]
+    assert Inputs().free_threaded is False
+    assert Inputs(free_threaded=True).free_threaded is True
+
+
 def test_wheel_platforms() -> None:  # ruff:ignore[D103]
     assert Inputs().wheel_platforms == DEFAULT_PLATFORMS
     assert Inputs(wheel_platform=["linux-aarch64"]).wheel_platforms == (

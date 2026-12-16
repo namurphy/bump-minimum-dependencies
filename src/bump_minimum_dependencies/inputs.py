@@ -60,6 +60,7 @@ class Inputs:
     require_wheels: bool
     wheel_platform: tuple[str, ...]
     ignore_requires_python: bool
+    free_threaded: bool
     verbosity: _VerbosityLiteral
 
     def __init__(  # ruff:ignore[PLR0913]
@@ -82,6 +83,7 @@ class Inputs:
         require_wheels: bool = False,
         wheel_platform: tuple[str, ...] | list[str] = (),
         ignore_requires_python: bool = False,
+        free_threaded: bool = False,
         verbosity: _VerbosityLiteral = "WARNING",
     ) -> None:
         values = {
@@ -102,6 +104,7 @@ class Inputs:
             "require_wheels": require_wheels,
             "wheel_platform": tuple(wheel_platform),
             "ignore_requires_python": ignore_requires_python,
+            "free_threaded": free_threaded,
             "verbosity": verbosity,
         }
         # The dataclass is frozen, so attributes are set this way once.

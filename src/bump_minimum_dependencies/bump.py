@@ -1228,7 +1228,9 @@ class BumpMinimumDependencies:
         ------
         ValueError
             If wheels are required and ``project.requires-python`` is
-            missing, invalid, or allows no version of Python 3.
+            missing, invalid, or allows no version of Python 3, or, with
+            ``inputs.free_threaded``, no version with a free-threaded
+            build.
         """
         if not self.inputs.require_wheels:
             return None
@@ -1242,7 +1244,11 @@ class BumpMinimumDependencies:
             )
             raise ValueError(msg)
 
-        targets = wheel_targets(requires_python, self.inputs.wheel_platforms)
+        targets = wheel_targets(
+            requires_python,
+            self.inputs.wheel_platforms,
+            free_threaded=self.inputs.free_threaded,
+        )
         logger.info(
             f"Checking for wheels for {', '.join(str(target) for target in targets)}."
         )

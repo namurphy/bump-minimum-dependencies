@@ -187,16 +187,26 @@ def test_cli_wheels(  # ruff:ignore[D103]
     assert result.stdout == expected
 
 
-def test_cli_wheel_platform_needs_wheels() -> None:  # ruff:ignore[D103]
+def test_cli_wheel_platform_without_require_wheels(  # ruff:ignore[D103]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    # --wheel-platform only changes the Wheels column, not the selection.
+    freezer.move_to("2026-06-15")
+    shutil.copy(WHEELS_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", "--wheel-platform=macos-arm64"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "uv add --frozen 'numpy>=2'\n"
+
+
+def test_cli_free_threaded_needs_require_wheels() -> None:  # ruff:ignore[D103]
     result = CliRunner().invoke(
-        main,
-        [
-            f"--pyproject-file={BASIC_DATA / 'pyproject.toml'}",
-            "--wheel-platform=macos-arm64",
-        ],
+        main, [f"--pyproject-file={BASIC_DATA / 'pyproject.toml'}", "--free-threaded"]
     )
     assert result.exit_code == 1
-    assert "--wheel-platform needs --require-wheels" in result.output
+    assert "--free-threaded needs --require-wheels" in result.output
 
 
 def test_cli_wheels_need_requires_python(  # ruff:ignore[D103]

@@ -687,6 +687,71 @@ def test_wheel_targets_from_inputs(tmp_path: Path) -> None:  # ruff:ignore[D103]
 
 
 @pytest.mark.parametrize(
+    ("requires_python", "expected"),
+    [
+        (">=3.12", ["CPython 3.12 on linux-aarch64", "CPython 3.13t on linux-aarch64"]),
+        (">=3.14", ["CPython 3.14 on linux-aarch64", "CPython 3.14t on linux-aarch64"]),
+    ],
+)
+def test_free_threaded_wheel_targets_from_inputs(  # ruff:ignore[D103]
+    tmp_path: Path, requires_python: str, expected: list[str]
+) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(
+        f'[project]\nname = "a"\nrequires-python = "{requires_python}"\n'
+    )
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(
+            pyproject_file=pyproject,
+            require_wheels=True,
+            wheel_platform=["linux-aarch64"],
+            free_threaded=True,
+        )
+    )
+    assert [str(target) for target in bumper.wheel_targets or []] == expected
+
+
+@pytest.mark.parametrize(("free_threaded", "expected"), [(False, "1.1"), (True, "1.2")])
+def test_require_free_threaded_wheels(  # ruff:ignore[D103]
+    freezer,  # ruff:ignore[ANN001]
+    free_threaded: bool,  # ruff:ignore[FBT001]
+    expected: str,
+) -> None:
+    # 1.1 is the oldest minor release in the window, but only 1.2 has
+    # wheels for the free-threaded build.
+    freezer.move_to("2026-01-01")
+    client = FakeClient(
+        {
+            "1.0": [("a-1.0.tar.gz", None)],
+            "1.1": [("a-1.1-cp313-cp313-win_amd64.whl", None)],
+            "1.2": [
+                ("a-1.2-cp313-cp313-win_amd64.whl", None),
+                ("a-1.2-cp313-cp313t-win_amd64.whl", None),
+            ],
+        },
+        dates={"1.0": "2023-06-01", "1.1": "2024-02-01", "1.2": "2025-01-01"},
+    )
+    package = bump.BumpSinglePackage(
+        "a",
+        Inputs(require_wheels=True),
+        client=client,
+        wheel_targets=wheel_targets(
+            ">=3.13", ["windows-amd64"], free_threaded=free_threaded
+        ),
+    )
+    assert package.oldest_supported_release() == expected
+
+
+def test_free_threaded_needs_free_threaded_python(tmp_path: Path) -> None:  # ruff:ignore[D103]
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "a"\nrequires-python = ">=3.11,<3.13"\n')
+    with pytest.raises(ValueError, match="no version of Python with a free-threaded"):
+        bump.BumpMinimumDependencies(
+            Inputs(pyproject_file=pyproject, require_wheels=True, free_threaded=True)
+        )
+
+
+@pytest.mark.parametrize(
     ("original", "new", "expected"),
     [
         pytest.param("", ">=1.26", ">=1.26", id="no original specifier"),

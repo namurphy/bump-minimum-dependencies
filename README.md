@@ -81,20 +81,28 @@ Options:
                                   for them, and platforms that no release of a
                                   package has wheels for are not checked for
                                   that package.
-  --wheel-platform [linux-x86_64|linux-aarch64|macos-arm64|macos-x86_64|windows-amd64]
-                                  A platform to check for wheels with
-                                  --require-wheels. Can be used multiple
-                                  times. Defaults to linux-x86_64, macos-
-                                  arm64, windows-amd64. Linux platforms accept
+  --wheel-platform [linux-x86_64|linux-aarch64|linux-musl-x86_64|linux-musl-aarch64|macos-arm64|macos-x86_64|windows-amd64|windows-arm64]
+                                  A platform to check for wheels, with
+                                  --require-wheels and in the summary table's
+                                  Wheels column. Can be used multiple times.
+                                  Defaults to linux-x86_64, macos-arm64,
+                                  windows-amd64. Linux platforms accept
                                   manylinux wheels for glibc 2.28 or older,
-                                  and macOS platforms accept wheels for macOS
-                                  14 or older.
+                                  linux-musl platforms accept musllinux wheels
+                                  for musl 1.2 or older, and macOS platforms
+                                  accept wheels for macOS 14 or older.
   --ignore-requires-python        Also consider releases whose Requires-Python
                                   excludes the lowest Python version allowed
                                   by project.requires-python. By default they
                                   are left out, because uv cannot lock a
                                   project with them. Upper bounds in Requires-
                                   Python are ignored, as uv does.
+  --free-threaded                 With --require-wheels, also require wheels
+                                  for the free-threaded build of CPython, on
+                                  each --wheel-platform, for the lowest Python
+                                  version allowed by project.requires-python
+                                  that has one (3.13 or newer). The summary
+                                  table's Wheels column doesn't include them.
   --verbosity [DEBUG|INFO|WARNING|ERROR|CRITICAL|NOTSET]
                                   Logging verbosity level.  [default: WARNING]
   --version                       Show the version and exit.
@@ -184,7 +192,7 @@ bump-minimum-dependencies --require-wheels
 
 - This tool does not guarantee that an environment can be created that includes the minimum allowed versions of all direct dependencies, but this can be tested with `uv lock --resolution=lowest-direct --dry-run`.
 
-- With `--require-wheels`, only wheels for CPython (not the free-threaded build) and the platforms given by `--wheel-platform` are checked. Linux targets accept manylinux wheels for glibc 2.28 or older (not musllinux), and macOS targets accept wheels for macOS 14 or older.
+- With `--require-wheels`, only wheels for CPython and the platforms given by `--wheel-platform` are checked. Wheels for the free-threaded build (such as `cp313t`) are checked only with `--free-threaded`, for the lowest Python version allowed by `project.requires-python` that has one (3.13 or newer). Linux targets accept manylinux wheels for glibc 2.28 or older, `linux-musl` targets (for Linux distributions that use musl, such as Alpine Linux) accept musllinux wheels for musl 1.2 or older, and macOS targets accept wheels for macOS 14 or older. These cutoffs are fixed, so that the minimum versions install on Linux distributions with glibc 2.28 or newer, such as RHEL 8 and its rebuilds, and on macOS 14 or newer. A release whose only wheels for a platform need a newer system, such as `macosx_15_0_arm64` wheels, counts as having no wheels for that platform, even where they could be installed.
 
 - By default, releases whose `Requires-Python` excludes the lowest Python version allowed by `project.requires-python` are left out, because uv requires every dependency to support the project's whole Python range and cannot lock otherwise. As in uv, upper bounds such as `<3.13` are ignored. Use `--ignore-requires-python` to turn this off. Packages with no release that supports that Python version are skipped with a warning.
 
