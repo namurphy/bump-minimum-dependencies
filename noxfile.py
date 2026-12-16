@@ -413,6 +413,7 @@ _MESSAGE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^\[[^\]]+\]"), "[PKG]"),
     (re.compile(r"`[^`]*`"), "`…`"),
     (re.compile(r"(Cannot update `…` in the )[^:]+:"), r"\1…:"),
+    (re.compile(r"(entries for )\S+( in the )"), r"\1…\2"),
     (re.compile(r"'[^']*'"), "'…'"),
     (re.compile(r"\d[\w.]*\w|\d"), "N"),
 ]
@@ -505,6 +506,11 @@ def _message_pattern(message: str) -> str:
     ...     "only 'numpy' 1.0b1 for Python 3.13."
     ... )
     "[PKG] Cannot update `…` in the …: only '…' N for Python N."
+    >>> _message_pattern(
+    ...     "[spin] There are 2 identical entries for spin in the dependency group "
+    ...     "'dev' (`spin`), which uv add cannot update."
+    ... )
+    "[PKG] There are N identical entries for … in the dependency group '…' (`…`), which uv add cannot update."
     """
     for pattern, replacement in _MESSAGE_PATTERNS:
         message = pattern.sub(replacement, message)
