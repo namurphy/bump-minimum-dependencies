@@ -1,0 +1,113 @@
+"""Test wheels.py."""
+
+import pytest
+
+from bump_minimum_dependencies.wheels import (
+    DEFAULT_PLATFORMS,
+    PLATFORMS,
+    WheelTarget,
+    has_compatible_wheel,
+    lowest_python_version,
+    missing_wheel_targets,
+    wheel_targets,
+)
+
+
+@pytest.mark.parametrize(
+    ("requires_python", "expected"),
+    [
+        (">=3.13", (3, 13)),
+        (">=3.10.2, <4", (3, 10)),
+        (">3.11", (3, 11)),
+        ("==3.12.*", (3, 12)),
+        ("~=3.9", (3, 9)),
+        (">=2.7, !=3.0.*, !=3.1.*", (3, 2)),
+        ("", (3, 0)),
+    ],
+)
+def test_lowest_python_version(  # ruff:ignore[D103]
+    requires_python: str, expected: tuple[int, int]
+) -> None:
+    assert lowest_python_version(requires_python) == expected
+
+
+@pytest.mark.parametrize("requires_python", ["~=2.7", "<3", ">=4"])
+def test_lowest_python_version_none(requires_python: str) -> None:  # ruff:ignore[D103]
+    with pytest.raises(ValueError, match="allows no version of Python 3"):
+        lowest_python_version(requires_python)
+
+
+def test_unknown_platform() -> None:  # ruff:ignore[D103]
+    with pytest.raises(ValueError, match="Unknown platform 'solaris'"):
+        WheelTarget((3, 13), "solaris")
+
+
+def test_wheel_targets_default_platforms() -> None:  # ruff:ignore[D103]
+    assert wheel_targets(">=3.13") == [
+        WheelTarget((3, 13), platform) for platform in DEFAULT_PLATFORMS
+    ]
+
+
+def test_default_platforms_are_known() -> None:  # ruff:ignore[D103]
+    assert set(DEFAULT_PLATFORMS) <= set(PLATFORMS)
+
+
+@pytest.mark.parametrize(
+    ("platform", "filename", "expected"),
+    [
+        ("linux-x86_64", "a-1.0-py3-none-any.whl", True),
+        ("linux-x86_64", "a-1.0-py2.py3-none-any.whl", True),
+        ("linux-x86_64", "a-1.0-cp313-none-any.whl", True),
+        (
+            "linux-x86_64",
+            "a-1.0-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+            True,
+        ),
+        ("linux-x86_64", "a-1.0-cp313-cp313-manylinux2014_x86_64.whl", True),
+        ("linux-x86_64", "a-1.0-cp313-cp313-manylinux1_x86_64.whl", True),
+        ("linux-x86_64", "a-1.0-cp313-cp313-manylinux_2_28_x86_64.whl", True),
+        ("linux-x86_64", "a-1.0-cp39-abi3-manylinux_2_17_x86_64.whl", True),
+        # glibc newer than 2.28
+        ("linux-x86_64", "a-1.0-cp313-cp313-manylinux_2_34_x86_64.whl", False),
+        ("linux-x86_64", "a-1.0-cp313-cp313-musllinux_1_2_x86_64.whl", False),
+        ("linux-x86_64", "a-1.0-cp313-cp313-manylinux_2_17_aarch64.whl", False),
+        ("linux-x86_64", "a-1.0-cp312-cp312-manylinux_2_17_x86_64.whl", False),
+        ("linux-x86_64", "a-1.0-cp314-cp314-manylinux_2_17_x86_64.whl", False),
+        # free-threaded build
+        ("linux-x86_64", "a-1.0-cp313-cp313t-manylinux_2_17_x86_64.whl", False),
+        ("linux-aarch64", "a-1.0-cp313-cp313-manylinux_2_17_aarch64.whl", True),
+        ("macos-arm64", "a-1.0-cp313-cp313-macosx_11_0_arm64.whl", True),
+        ("macos-arm64", "a-1.0-cp313-cp313-macosx_14_0_arm64.whl", True),
+        ("macos-arm64", "a-1.0-cp313-cp313-macosx_10_13_universal2.whl", True),
+        # macOS newer than 14
+        ("macos-arm64", "a-1.0-cp313-cp313-macosx_15_0_arm64.whl", False),
+        ("macos-arm64", "a-1.0-cp313-cp313-macosx_10_13_x86_64.whl", False),
+        ("macos-x86_64", "a-1.0-cp313-cp313-macosx_10_13_x86_64.whl", True),
+        ("windows-amd64", "a-1.0-cp313-cp313-win_amd64.whl", True),
+        ("windows-amd64", "a-1.0-cp313-cp313-win32.whl", False),
+        ("windows-amd64", "a-1.0-cp313-cp313-win_arm64.whl", False),
+        ("windows-amd64", "a-1.0.tar.gz", False),
+        ("windows-amd64", "not-a-valid-wheel.whl", False),
+    ],
+)
+def test_has_compatible_wheel(  # ruff:ignore[D103]
+    platform: str,
+    filename: str,
+    expected: bool,  # ruff:ignore[FBT001]
+) -> None:
+    targets = [WheelTarget((3, 13), platform)]
+    assert has_compatible_wheel([filename], targets) is expected
+
+
+def test_missing_wheel_targets() -> None:  # ruff:ignore[D103]
+    targets = wheel_targets(">=3.13")
+    filenames = [
+        "a-1.0.tar.gz",
+        "a-1.0-cp313-cp313-win_amd64.whl",
+        "a-1.0-cp313-cp313-manylinux_2_34_x86_64.whl",
+    ]
+    assert missing_wheel_targets(filenames, targets) == [
+        WheelTarget((3, 13), "linux-x86_64"),
+        WheelTarget((3, 13), "macos-arm64"),
+    ]
+    assert missing_wheel_targets([], []) == []

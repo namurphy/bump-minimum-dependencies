@@ -1,0 +1,293 @@
+"""Decide whether a release has wheels for the platforms a project supports."""
+
+__all__ = [
+    "DEFAULT_PLATFORMS",
+    "PLATFORMS",
+    "WheelTarget",
+    "has_compatible_wheel",
+    "lowest_python_version",
+    "missing_wheel_targets",
+    "wheel_targets",
+]
+
+import functools
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from packaging.specifiers import SpecifierSet
+from packaging.tags import Tag, compatible_tags, cpython_tags, mac_platforms
+from packaging.utils import InvalidWheelFilename, parse_wheel_filename
+from packaging.version import InvalidVersion, Version
+
+_MANYLINUX_GLIBC_MINOR = 28
+"""Wheels built for glibc 2.28 (``manylinux_2_28``) or older are accepted."""
+
+_MACOS_VERSION = (14, 0)
+"""Wheels built for macOS 14 or older are accepted."""
+
+# Legacy manylinux tags and the glibc minor version each is an alias for,
+# from PEP 600.
+_LEGACY_MANYLINUX = {"manylinux2014": 17, "manylinux2010": 12, "manylinux1": 5}
+
+# The highest minor version of Python 3, and the highest micro version of
+# each minor version, tried when looking for the lowest allowed Python.
+_MAX_PYTHON3_MINOR = 99
+_MAX_MICRO = 99
+
+
+def _manylinux_platforms(arch: str) -> list[str]:
+    """
+    Get the manylinux platform tags compatible with glibc 2.28 on an
+    architecture, newest first.
+
+    Examples
+    --------
+    >>> _manylinux_platforms("x86_64")[:2]
+    ['manylinux_2_28_x86_64', 'manylinux_2_27_x86_64']
+    """
+    platforms = [
+        f"manylinux_2_{minor}_{arch}" for minor in range(_MANYLINUX_GLIBC_MINOR, 4, -1)
+    ]
+    platforms.extend(
+        f"{legacy}_{arch}"
+        for legacy, minor in _LEGACY_MANYLINUX.items()
+        if minor <= _MANYLINUX_GLIBC_MINOR
+    )
+    return platforms
+
+
+PLATFORMS: dict[str, tuple[str, ...]] = {
+    "linux-x86_64": tuple(_manylinux_platforms("x86_64")),
+    "linux-aarch64": tuple(_manylinux_platforms("aarch64")),
+    "macos-arm64": tuple(mac_platforms(_MACOS_VERSION, "arm64")),
+    "macos-x86_64": tuple(mac_platforms(_MACOS_VERSION, "x86_64")),
+    "windows-amd64": ("win_amd64",),
+}
+"""
+The platform tags accepted for each named platform.
+
+Linux platforms accept manylinux wheels for glibc 2.28 or older, and
+macOS platforms accept wheels for macOS 14 or older.
+"""
+
+DEFAULT_PLATFORMS: tuple[str, ...] = ("linux-x86_64", "macos-arm64", "windows-amd64")
+"""The platforms checked when none are given."""
+
+
+@functools.cache
+def _target_tags(python_version: tuple[int, int], platform: str) -> frozenset[Tag]:
+    """Get the wheel tags that CPython supports on a named platform."""
+    platform_tags = PLATFORMS[platform]
+    interpreter = f"cp{python_version[0]}{python_version[1]}"
+    return frozenset(
+        [
+            # The ABI is given explicitly, since otherwise packaging uses
+            # the build flags of the running interpreter.
+            *cpython_tags(python_version, [interpreter], platform_tags),
+            *compatible_tags(python_version, interpreter, platform_tags),
+        ]
+    )
+
+
+@dataclass(frozen=True)
+class WheelTarget:
+    """
+    A version of CPython on a platform that a wheel must support.
+
+    Parameters
+    ----------
+    python_version : tuple of int
+        The major and minor version of CPython, such as ``(3, 13)``.
+        The free-threaded build is not included.
+
+    platform : str
+        A key of `PLATFORMS`, such as ``"linux-x86_64"``.
+
+    Raises
+    ------
+    ValueError
+        If ``platform`` is not a key of `PLATFORMS`.
+
+    Examples
+    --------
+    >>> from packaging.tags import Tag
+    >>> target = WheelTarget((3, 13), "windows-amd64")
+    >>> Tag("cp310", "abi3", "win_amd64") in target.tags
+    True
+    """
+
+    python_version: tuple[int, int]
+    platform: str
+
+    def __post_init__(self) -> None:
+        """Check that the platform is known."""
+        if self.platform not in PLATFORMS:
+            known = ", ".join(PLATFORMS)
+            msg = f"Unknown platform {self.platform!r}; expected one of: {known}."
+            raise ValueError(msg)
+
+    def __str__(self) -> str:
+        """Describe the target, such as ``CPython 3.13 on windows-amd64``."""
+        major, minor = self.python_version
+        return f"CPython {major}.{minor} on {self.platform}"
+
+    @property
+    def tags(self) -> frozenset[Tag]:
+        """The wheel tags that this target can install."""
+        return _target_tags(self.python_version, self.platform)
+
+
+def lowest_python_version(requires_python: SpecifierSet | str) -> tuple[int, int]:
+    """
+    Get the lowest minor version of Python 3 that a ``Requires-Python``
+    specifier allows.
+
+    A minor version is allowed when any of its micro versions is, so
+    ``>=3.10.2`` gives ``(3, 10)``.
+
+    Parameters
+    ----------
+    requires_python : `~packaging.specifiers.SpecifierSet` or str
+        The ``Requires-Python`` specifier, such as ``">=3.11"``.
+
+    Returns
+    -------
+    tuple of int
+        The major and minor version, such as ``(3, 11)``.
+
+    Raises
+    ------
+    ValueError
+        If the specifier allows no version of Python 3.
+
+    Examples
+    --------
+    >>> lowest_python_version(">=3.10.2, <4")
+    (3, 10)
+    >>> lowest_python_version("~=2.7")
+    Traceback (most recent call last):
+    ...
+    ValueError: Requires-Python '~=2.7' allows no version of Python 3.
+    """
+    specifier = SpecifierSet(str(requires_python))
+    for minor in range(_MAX_PYTHON3_MINOR + 1):
+        micros = (Version(f"3.{minor}.{micro}") for micro in range(_MAX_MICRO + 1))
+        if any(specifier.contains(version) for version in micros):
+            return (3, minor)
+    msg = f"Requires-Python {str(requires_python)!r} allows no version of Python 3."
+    raise ValueError(msg)
+
+
+def wheel_targets(
+    requires_python: SpecifierSet | str,
+    platforms: Iterable[str] = DEFAULT_PLATFORMS,
+) -> list[WheelTarget]:
+    """
+    Get the targets that a release must have wheels for: the lowest
+    version of Python that a project supports, on each platform.
+
+    Parameters
+    ----------
+    requires_python : `~packaging.specifiers.SpecifierSet` or str
+        The project's ``Requires-Python`` specifier.
+
+    platforms : iterable of str, optional
+        Keys of `PLATFORMS`. Defaults to `DEFAULT_PLATFORMS`.
+
+    Returns
+    -------
+    list of `WheelTarget`
+        One target for each platform.
+
+    Raises
+    ------
+    ValueError
+        If ``requires_python`` allows no version of Python 3, or a
+        platform is not a key of `PLATFORMS`.
+
+    Examples
+    --------
+    >>> [str(target) for target in wheel_targets(">=3.12", ["linux-x86_64"])]
+    ['CPython 3.12 on linux-x86_64']
+    """
+    python_version = lowest_python_version(requires_python)
+    return [WheelTarget(python_version, platform) for platform in platforms]
+
+
+def _wheel_tags(filenames: Iterable[str]) -> set[Tag]:
+    """Get the tags of the wheels among some filenames."""
+    tags: set[Tag] = set()
+    for filename in filenames:
+        if not filename.endswith(".whl"):
+            continue
+        try:
+            tags |= parse_wheel_filename(filename)[3]
+        except (InvalidVersion, InvalidWheelFilename):
+            continue
+    return tags
+
+
+def missing_wheel_targets(
+    filenames: Iterable[str],
+    targets: Iterable[WheelTarget],
+) -> list[WheelTarget]:
+    """
+    Get the targets that none of the wheels of a release can be
+    installed on.
+
+    Parameters
+    ----------
+    filenames : iterable of str
+        The names of the files of one release. Files that are not
+        wheels, and wheels with invalid names, are ignored.
+
+    targets : iterable of `WheelTarget`
+        The targets to check.
+
+    Returns
+    -------
+    list of `WheelTarget`
+        The targets with no compatible wheel, in the order given.
+
+    Examples
+    --------
+    >>> targets = wheel_targets(">=3.12", ["linux-x86_64", "windows-amd64"])
+    >>> [
+    ...     str(t)
+    ...     for t in missing_wheel_targets(["a-1.0-cp312-cp312-win_amd64.whl"], targets)
+    ... ]
+    ['CPython 3.12 on linux-x86_64']
+    """
+    tags = _wheel_tags(filenames)
+    return [target for target in targets if tags.isdisjoint(target.tags)]
+
+
+def has_compatible_wheel(
+    filenames: Iterable[str],
+    targets: Iterable[WheelTarget],
+) -> bool:
+    """
+    Check whether a release has a wheel that can be installed on each
+    target.
+
+    Parameters
+    ----------
+    filenames : iterable of str
+        The names of the files of one release.
+
+    targets : iterable of `WheelTarget`
+        The targets to check.
+
+    Returns
+    -------
+    bool
+        `True` if every target has a compatible wheel.
+
+    Examples
+    --------
+    >>> has_compatible_wheel(["a-1.0-py3-none-any.whl"], wheel_targets(">=3.13"))
+    True
+    >>> has_compatible_wheel(["a-1.0.tar.gz"], wheel_targets(">=3.13"))
+    False
+    """
+    return not missing_wheel_targets(filenames, targets)

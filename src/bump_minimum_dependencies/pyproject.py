@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.specifiers import SpecifierSet
 from packaging.utils import NormalizedName, canonicalize_name
 
 
@@ -31,6 +32,22 @@ class PyProject:
     def project_name(self) -> str | None:
         """Get project.name from pyproject.toml."""
         return self.project.get("name", None)
+
+    @functools.cached_property
+    def requires_python(self) -> SpecifierSet | None:
+        """
+        Get project.requires-python from pyproject.toml, or `None` if it
+        is not given.
+
+        Raises
+        ------
+        packaging.specifiers.InvalidSpecifier
+            If project.requires-python is not a valid specifier.
+        """
+        requires_python = self.project.get("requires-python")
+        if requires_python is None:
+            return None
+        return SpecifierSet(requires_python)
 
     @functools.cached_property
     def core_requirements(self) -> set[Requirement]:

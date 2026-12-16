@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
 
 from bump_minimum_dependencies.pyproject import PyProject
 
@@ -17,6 +18,16 @@ def simple_pyproject() -> PyProject:  # ruff:ignore[D103]
 
 def test_project_name(simple_pyproject: PyProject) -> None:  # ruff:ignore[D103]
     assert simple_pyproject.project_name == "simple-pyproject"
+
+
+def test_requires_python(simple_pyproject: PyProject) -> None:  # ruff:ignore[D103]
+    assert simple_pyproject.requires_python == SpecifierSet(">=3.13")
+
+
+def test_requires_python_missing(tmp_path: Path) -> None:  # ruff:ignore[D103]
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text('[project]\nname = "a"\n')
+    assert PyProject(pyproject_file).requires_python is None
 
 
 def test_core_requirements(simple_pyproject: PyProject) -> None:  # ruff:ignore[D103]
