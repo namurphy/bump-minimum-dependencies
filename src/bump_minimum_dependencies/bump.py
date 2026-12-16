@@ -333,8 +333,9 @@ def select_minimum_version(
 
     When ``missing_wheels`` is given, releases without the wheels
     needed are left out before selecting, so a minor series starts at
-    its first release with wheels. When no release has them, wheels are
-    not checked.
+    its first release with wheels. Targets that no release has wheels
+    for are not checked. When no release has wheels for all of the
+    other targets, wheels are not checked at all.
 
     Parameters
     ----------
@@ -396,14 +397,10 @@ def select_minimum_version(
     ... )
     <Version('1.1.1')>
     """
-    if missing_wheels is not None and all(
-        missing_wheels(version) for version in releases
-    ):
-        logger.info(
-            f"{prefix} No release has wheels for all wheel targets. "
-            f"Selecting the minimum version without checking for wheels."
+    if missing_wheels is not None:
+        missing_wheels = _ignoring_uncovered_targets(
+            releases, missing_wheels, prefix=prefix
         )
-        missing_wheels = None
 
     if missing_wheels is not None:
         with _logging_disabled():
@@ -427,6 +424,78 @@ def select_minimum_version(
     return _select_by_date(
         releases, drop_date=drop_date, cooldown_date=cooldown_date, prefix=prefix
     )
+
+
+def _ignoring_uncovered_targets(
+    releases: Iterable[Version],
+    missing_wheels: Callable[[Version], Sequence[object]],
+    *,
+    prefix: str = "",
+) -> Callable[[Version], Sequence[object]] | None:
+    """
+    Leave out of a wheel check the targets that no release has wheels for.
+
+    Parameters
+    ----------
+    releases : iterable of `~packaging.version.Version`
+        The versions to check.
+
+    missing_wheels : callable
+        A function that returns the wheel targets that a version has no
+        wheels for. See `select_minimum_version`.
+
+    prefix : str, optional
+        A prefix for log messages.
+
+    Returns
+    -------
+    callable or `None`
+        A function like ``missing_wheels`` that leaves out the targets
+        that no release has wheels for, or `None` when wheels need not
+        or cannot be checked: when no release has wheels for any target,
+        or none has wheels for all of the remaining targets.
+
+    Examples
+    --------
+    >>> releases = [Version("1.0"), Version("1.1")]
+    >>> missing = {Version("1.0"): ["linux", "windows"], Version("1.1"): ["windows"]}
+    >>> check = _ignoring_uncovered_targets(releases, missing.__getitem__)
+    >>> check(Version("1.0"))
+    ['linux']
+    >>> check(Version("1.1"))
+    []
+    """
+    missing_by_release = {version: missing_wheels(version) for version in releases}
+    first_missing = next(iter(missing_by_release.values()), ())
+    uncovered = [
+        target
+        for target in first_missing
+        if all(target in missing for missing in missing_by_release.values())
+    ]
+    remaining = {
+        version: [target for target in missing if target not in uncovered]
+        for version, missing in missing_by_release.items()
+    }
+
+    names = ", ".join(str(target) for target in uncovered)
+    without_check = "Selecting the minimum version without checking for wheels."
+    if not any(remaining.values()):
+        if uncovered:
+            logger.warning(
+                f"{prefix} No release has wheels for {names}. {without_check}"
+            )
+        return None
+    if all(remaining.values()):
+        logger.warning(
+            f"{prefix} No release has wheels for all wheel targets. {without_check}"
+        )
+        return None
+    if uncovered:
+        logger.warning(
+            f"{prefix} No release has wheels for {names}, so wheels are checked "
+            f"only for the other targets."
+        )
+    return remaining.__getitem__
 
 
 def _name_in(name: str, names: Iterable[str]) -> bool:
@@ -629,7 +698,7 @@ class BumpSinglePackage:
         """
         require_wheels = self.inputs.require_wheels
         if require_wheels and self.is_pure_python:
-            logger.debug(
+            logger.info(
                 f"{self.prefix} Not checking for wheels, since the newest "
                 f"release has only pure-Python wheels."
             )

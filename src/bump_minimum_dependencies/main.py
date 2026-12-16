@@ -140,8 +140,9 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
         "Only consider releases with wheels for the lowest Python version "
         "allowed by project.requires-python, on each --wheel-platform, so that "
         "the minimum versions install without being built from source. Packages "
-        "whose newest release has only pure-Python wheels, and packages that never "
-        "published such wheels, are bumped without checking for them."
+        "whose newest release has only pure-Python wheels are bumped without "
+        "checking for them, and platforms that no release of a package has wheels "
+        "for are not checked for that package."
     ),
 )
 @click.option(

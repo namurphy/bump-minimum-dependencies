@@ -550,6 +550,39 @@ def test_select_minimum_version_wheels(  # ruff:ignore[D103]
     assert result == Version(expected)
 
 
+@pytest.mark.parametrize(
+    ("missing", "default", "expected"),
+    [
+        pytest.param(
+            {"1.1.2": ["windows"], "1.1.3": ["windows"], "1.2.0": ["windows"]},
+            ["linux", "windows"],
+            "1.1.2",
+            id="no release has wheels for one target",
+        ),
+        pytest.param(
+            {"1.1.0": ["linux"]},
+            ["windows"],
+            "1.1.0",
+            id="no release has wheels for all targets",
+        ),
+    ],
+)
+def test_select_minimum_version_wheels_by_target(  # ruff:ignore[D103]
+    missing: dict[str, list[str]],
+    default: list[str],
+    expected: str,
+) -> None:
+    # Releases not in ``missing`` lack wheels for the targets in ``default``.
+    releases = {Version(v): dt.date.fromisoformat(d) for v, d in WHEEL_RELEASES.items()}
+    result = bump.select_minimum_version(
+        releases,
+        drop_date=DROP_DATE,
+        cooldown_date=COOLDOWN_DATE,
+        missing_wheels=lambda version: missing.get(str(version), default),
+    )
+    assert result == Version(expected)
+
+
 def test_select_minimum_version_names_missing_wheels(  # ruff:ignore[D103]
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1056,8 +1089,9 @@ COMPILED_WHEELS = [
         pytest.param(COMPILED_WHEELS, False, False, "1.1", id="not required"),
     ],
 )
-def test_require_wheels_skips_pure_python(  # ruff:ignore[D103]
+def test_require_wheels_skips_pure_python(  # ruff:ignore[D103,PLR0913]
     freezer,  # ruff:ignore[ANN001]
+    caplog: pytest.LogCaptureFixture,
     newest_wheels: list[tuple[str, str | None]],
     require_wheels: bool,  # ruff:ignore[FBT001]
     pure: bool,  # ruff:ignore[FBT001]
@@ -1079,7 +1113,14 @@ def test_require_wheels_skips_pure_python(  # ruff:ignore[D103]
         wheel_targets=wheel_targets(">=3.13"),
     )
     assert package.is_pure_python is pure
-    assert package.oldest_supported_release() == expected
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert package.oldest_supported_release() == expected
+    exempt = [
+        r.levelno
+        for r in caplog.records
+        if r.message.startswith("[a] Not checking for wheels")
+    ]
+    assert exempt == ([logging.INFO] if pure and require_wheels else [])
 
 
 @pytest.mark.parametrize("require_wheels", [True, False])
@@ -1109,6 +1150,47 @@ def test_require_wheels_sdist_only(  # ruff:ignore[D103]
     assert package.is_pure_python is False
     with caplog.at_level(logging.INFO, logger=logger.name):
         assert package.oldest_supported_release() == "1.1"
-    assert (
-        "No release has wheels for all wheel targets" in caplog.text
-    ) is require_wheels
+    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == (
+        [
+            (
+                "[a] No release has wheels for CPython 3.13 on linux-x86_64, "
+                "CPython 3.13 on macos-arm64, CPython 3.13 on windows-amd64. "
+                "Selecting the minimum version without checking for wheels."
+            )
+        ]
+        if require_wheels
+        else []
+    )
+
+
+def test_require_wheels_ignores_platform_without_wheels(  # ruff:ignore[D103]
+    freezer,  # ruff:ignore[ANN001]
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # No release has Windows wheels, so only Linux and macOS are checked.
+    # 1.1 is the oldest minor release in the window, but it has no wheels.
+    freezer.move_to("2026-01-01")
+    client = FakeClient(
+        {
+            "1.0": [("a-1.0.tar.gz", None)],
+            "1.1": [("a-1.1.tar.gz", None)],
+            "1.2": [("a-1.2.tar.gz", None), *COMPILED_WHEELS[:2]],
+        },
+        dates={"1.0": "2023-06-01", "1.1": "2024-02-01", "1.2": "2025-01-01"},
+    )
+    package = bump.BumpSinglePackage(
+        "a",
+        Inputs(require_wheels=True),
+        client=client,
+        wheel_targets=wheel_targets(">=3.13"),
+    )
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert package.oldest_supported_release() == "1.2"
+    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == [
+        (
+            "[a] No release has wheels for CPython 3.13 on windows-amd64, so "
+            "wheels are checked only for the other targets."
+        )
+    ]
