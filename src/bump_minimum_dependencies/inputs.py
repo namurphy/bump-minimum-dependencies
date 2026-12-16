@@ -18,11 +18,7 @@ DEFAULT_COOLDOWN_MONTHS = 21
 DAYS_PER_MONTH = 30.44
 
 
-def _make_lower_case_set(iterable: tuple[str, ...]) -> frozenset[str]:
-    return frozenset(s.lower() for s in iterable)
-
-
-def _make_package_name_set(iterable: tuple[str, ...]) -> frozenset[str]:
+def _make_normalized_name_set(iterable: tuple[str, ...]) -> frozenset[str]:
     return frozenset(canonicalize_name(s) for s in iterable)
 
 
@@ -111,32 +107,32 @@ class Inputs:
     @property
     def packages_to_skip(self) -> frozenset[str]:
         """Normalized names of packages to skip."""
-        return _make_package_name_set(self.skip_package)
+        return _make_normalized_name_set(self.skip_package)
 
     @property
     def packages_to_update(self) -> frozenset[str]:
         """Normalized names of the only packages to update, if any."""
-        return _make_package_name_set(self.only_package)
+        return _make_normalized_name_set(self.only_package)
 
     @property
     def extras_to_update(self) -> frozenset[str]:
-        """Names of the only extras to update, if any."""
-        return _make_lower_case_set(self.only_extra)
+        """Normalized names of the only extras to update, if any."""
+        return _make_normalized_name_set(self.only_extra)
 
     @property
     def extras_to_skip(self) -> frozenset[str]:
-        """Names of extras to skip."""
-        return _make_lower_case_set(self.skip_extra)
+        """Normalized names of extras to skip."""
+        return _make_normalized_name_set(self.skip_extra)
 
     @property
     def groups_to_update(self) -> frozenset[str]:
-        """Names of the only dependency groups to update, if any."""
-        return _make_lower_case_set(self.only_group)
+        """Normalized names of the only dependency groups to update, if any."""
+        return _make_normalized_name_set(self.only_group)
 
     @property
     def groups_to_skip(self) -> frozenset[str]:
-        """Names of dependency groups to skip."""
-        return _make_lower_case_set(self.skip_group)
+        """Normalized names of dependency groups to skip."""
+        return _make_normalized_name_set(self.skip_group)
 
     @functools.cached_property
     def today(self) -> dt.date:

@@ -515,6 +515,8 @@ SIMPLE_PYPROJECT = (
         {"only_extra": ["undefined"]},
         {"only_group": ["group"], "skip_group": ["group"]},
         {"only_extra": ["optional"], "skip_extra": ["optional"]},
+        {"only_group": ["GROUP"], "skip_group": ["group"]},
+        {"only_extra": ["Optional"], "skip_extra": ["optional"]},
     ],
 )
 def test_invalid_selection(kwargs: dict[str, typing.Any]) -> None:  # ruff:ignore[D103]
@@ -670,3 +672,46 @@ def test_categories_to_update() -> None:
         bump.Category("group", "group"),
         bump.Category("extra", "optional"),
     ]
+
+
+NAMES_PYPROJECT = """\
+[project]
+name = "example"
+dependencies = []
+optional-dependencies.test_all = ["numpy"]
+
+[dependency-groups]
+Skip_This = ["numpy"]
+docs = ["numpy"]
+"""
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        pytest.param(
+            {"only_extra": ["test-all"]},
+            [bump.Category("extra", "test_all")],
+            id="only extra",
+        ),
+        pytest.param(
+            {"only_group": ["skip.this"]},
+            [bump.Category("group", "Skip_This")],
+            id="only group",
+        ),
+        pytest.param(
+            {"skip_group": ["skip-this"], "skip_extra": ["Test-All"]},
+            [bump.Category(), bump.Category("group", "docs")],
+            id="skip group and extra",
+        ),
+    ],
+)
+def test_category_names_normalized(  # ruff:ignore[D103]
+    tmp_path: Path,
+    kwargs: dict[str, typing.Any],
+    expected: list[bump.Category],
+) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(NAMES_PYPROJECT)
+    bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject, **kwargs))
+    assert bumper.categories_to_update == expected

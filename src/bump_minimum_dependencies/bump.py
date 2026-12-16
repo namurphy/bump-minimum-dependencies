@@ -804,6 +804,15 @@ class BumpMinimumDependencies:
         """
         Get the names of the dependency groups or extras to update.
 
+        Names given as options are compared with the names in
+        ``pyproject.toml`` after normalization as in PEP 685 and PEP 735,
+        so ``--only-extra test-all`` selects an extra named ``test_all``.
+
+        Returns
+        -------
+        list of str
+            The names as written in ``pyproject.toml``, sorted.
+
         Raises
         ------
         InvalidSelectionError
@@ -811,19 +820,23 @@ class BumpMinimumDependencies:
             also given to ``--skip-<kind>``.
         """
         if kind == "group":
-            defined = set(self.pyproject.dependency_group_names)
+            defined = self.pyproject.dependency_group_names
             selected = self.inputs.groups_to_update
             skipped = self.inputs.groups_to_skip
             update_all = self.inputs.update_all_groups
             plural = "dependency groups"
         else:
-            defined = set(self.pyproject.optional_category_names)
+            defined = self.pyproject.optional_category_names
             selected = self.inputs.extras_to_update
             skipped = self.inputs.extras_to_skip
             update_all = self.inputs.update_all_extras
             plural = "extras"
 
-        if undefined := selected - defined:
+        normalized_to_defined: dict[str, str] = {
+            canonicalize_name(name): name for name in defined
+        }
+
+        if undefined := selected - normalized_to_defined.keys():
             msg = f"The following {plural} are not defined: {', '.join(sorted(undefined))}"
             raise InvalidSelectionError(msg)
 
@@ -834,7 +847,13 @@ class BumpMinimumDependencies:
             )
             raise InvalidSelectionError(msg)
 
-        return sorted(defined - skipped) if update_all else sorted(selected)
+        if update_all:
+            return sorted(
+                name
+                for normalized, name in normalized_to_defined.items()
+                if normalized not in skipped
+            )
+        return sorted(normalized_to_defined[normalized] for normalized in selected)
 
     @functools.cached_property
     def groups_to_update(self) -> list[str]:
