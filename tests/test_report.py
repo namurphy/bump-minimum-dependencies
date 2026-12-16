@@ -155,6 +155,65 @@ def test_table_notes_failure_reasons() -> None:
     assert "(2) vtk: other" in text
 
 
+def test_table_lists_skipped_requirements() -> None:
+    """
+    Test that skipped requirements are listed with numbered notes, in
+    their category, and don't make the run fail.
+    """
+    numpy = bump.PlannedBump(
+        Requirement("numpy>=1.22"), "numpy>=2", bump.Category("group", "test")
+    )
+    reason = "PyPI lists no releases of this package."
+    report = bump.BumpReport(
+        planned=(numpy,),
+        skipped=(
+            bump.SkippedRequirement(
+                Requirement("a>=1"), bump.Category("extra", "x"), reason
+            ),
+            bump.SkippedRequirement(Requirement("a"), bump.Category(), reason),
+        ),
+    )
+    assert report.succeeded
+    lines = _table_text(report).splitlines()
+    rows = [line for line in lines if "│" in line and "Package" not in line]
+    assert [row.split("│")[1].strip() for row in rows] == [
+        "project",
+        "group test",
+        "extra x",
+    ]
+    assert "skipped (1)" in rows[0]
+    assert ">=1" in rows[2]
+    assert "skipped (1)" in rows[2]
+    assert f"(1) a: {reason}" in [line.strip() for line in lines]
+
+
+def test_plan_records_skipped_requirements(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Test that `plan` records each skipped requirement, once per call."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "b"\ndependencies = ["a>=0.64b0"]\n'
+        'optional-dependencies.x = ["a"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(Inputs())
+    monkeypatch.setattr(bumper.client, "get_project", lambda _: {"files": []})
+    for _ in range(2):
+        assert bumper.plan() == []
+        assert bumper.skipped == [
+            bump.SkippedRequirement(
+                Requirement("a>=0.64b0"),
+                bump.Category(),
+                "PyPI lists no releases of this package.",
+            ),
+            bump.SkippedRequirement(
+                Requirement("a"),
+                bump.Category("extra", "x"),
+                "PyPI lists no releases of this package.",
+            ),
+        ]
+
+
 def test_table_wheels_column_no_release_has_any() -> None:
     """
     Test that the platforms aren't listed when no release has wheels for

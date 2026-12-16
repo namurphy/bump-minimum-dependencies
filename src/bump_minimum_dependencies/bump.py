@@ -8,6 +8,7 @@ __all__ = [
     "InvalidSelectionError",
     "NoSupportedReleasesError",
     "PlannedBump",
+    "SkippedRequirement",
     "combine_requirements",
     "get_new_requirement_for_package",
     "requirement_already_included",
@@ -1186,6 +1187,29 @@ class PlannedBump:
         return ["uv", "add", "--frozen", *self.category.uv_flags, self.new_requirement]
 
 
+@dataclasses.dataclass(frozen=True)
+class SkippedRequirement:
+    """
+    A requirement that was not updated because no new requirement could
+    be found for it, such as when PyPI lists no releases of its package.
+
+    Parameters
+    ----------
+    original : `~packaging.requirements.Requirement`
+        The requirement as it is in ``pyproject.toml``.
+
+    category : `Category`
+        Where the requirement is.
+
+    reason : str
+        Why it was skipped.
+    """
+
+    original: Requirement
+    category: Category
+    reason: str
+
+
 class _WheelStatus(TypedDict, total=False):
     """The wheel fields of `PlannedBump`, as keyword arguments."""
 
@@ -1232,6 +1256,11 @@ class BumpReport:
     failure_reasons : mapping of `PlannedBump` to str, optional
         A one-line reason for each failed update that has one, such as
         uv's error message.
+
+    skipped : tuple of `SkippedRequirement`, optional
+        The requirements that were not updated because no new
+        requirement could be found for them. They don't make the run
+        fail.
     """
 
     planned: tuple[PlannedBump, ...] = ()
@@ -1239,6 +1268,7 @@ class BumpReport:
     dry_run: bool = False
     lock_status: LockStatus | None = None
     failure_reasons: Mapping[PlannedBump, str] = dataclasses.field(default_factory=dict)
+    skipped: tuple[SkippedRequirement, ...] = ()
 
     @property
     def succeeded(self) -> bool:
@@ -1255,11 +1285,34 @@ class BumpReport:
         """
         return not self.failed and self.lock_status != "failed"
 
-    def _failure_notes(self) -> tuple[dict[str, int], dict[PlannedBump, int]]:
+    def _rows(self) -> list[PlannedBump | SkippedRequirement]:
         """
-        Assign numbers to the reasons for the failed updates.
+        Get the rows of the summary table: the planned updates and the
+        skipped requirements, by category (project dependencies, then
+        dependency groups, then extras), keeping the order of each
+        category's planned updates, followed by its skipped
+        requirements.
+        """
+        kinds: list[_CategoryKind] = ["project", "group", "extra"]
+        rows: list[PlannedBump | SkippedRequirement] = [*self.planned, *self.skipped]
+        return sorted(
+            rows,
+            key=lambda row: (kinds.index(row.category.kind), row.category.name or ""),
+        )
 
-        Failures with the same package and reason share a number.
+    def _notes(
+        self, rows: list[PlannedBump | SkippedRequirement]
+    ) -> tuple[dict[str, int], dict[PlannedBump | SkippedRequirement, int]]:
+        """
+        Assign numbers to the reasons for the failed updates and the
+        skipped requirements.
+
+        Rows with the same package and reason share a number.
+
+        Parameters
+        ----------
+        rows : list of `PlannedBump` or `SkippedRequirement`
+            The rows of the table, in order.
 
         Returns
         -------
@@ -1267,16 +1320,78 @@ class BumpReport:
             The number of each note, which names the package and gives
             the reason, in order.
 
-        note_numbers : dict of `PlannedBump` to int
-            The number of the note for each failed update with a reason.
+        note_numbers : dict of `PlannedBump` or `SkippedRequirement` to int
+            The number of the note for each row with a reason.
         """
         notes: dict[str, int] = {}
-        note_numbers: dict[PlannedBump, int] = {}
-        for planned in self.failed:
-            if planned in self.failure_reasons:
-                note = f"{planned.original.name}: {self.failure_reasons[planned]}"
-                note_numbers[planned] = notes.setdefault(note, len(notes) + 1)
+        note_numbers: dict[PlannedBump | SkippedRequirement, int] = {}
+        for row in rows:
+            if isinstance(row, SkippedRequirement):
+                reason = row.reason
+            elif row in self.failed and row in self.failure_reasons:
+                reason = self.failure_reasons[row]
+            else:
+                continue
+            note = f"{row.original.name}: {reason}"
+            note_numbers[row] = notes.setdefault(note, len(notes) + 1)
         return notes, note_numbers
+
+    def _cells(
+        self,
+        row: PlannedBump | SkippedRequirement,
+        note: int | None,
+        *,
+        show_wheels: bool,
+    ) -> list[str]:
+        """
+        Get the cells of one row of the summary table, with rich markup.
+
+        Parameters
+        ----------
+        row : `PlannedBump` or `SkippedRequirement`
+            The planned update or skipped requirement.
+
+        note : int or `None`
+            The number of the note that gives the reason for a failure
+            or skip, if any.
+
+        show_wheels : bool
+            Whether the table has a "Wheels" column.
+
+        Returns
+        -------
+        list of str
+            The cells.
+        """
+        cells = [
+            row.category.label,
+            row.original.name,
+            escape(str(row.original.specifier) or "any"),
+        ]
+        if isinstance(row, SkippedRequirement):
+            cells.append("")
+            if show_wheels:
+                cells.append("")
+            return [*cells, f"[yellow]skipped ({note})[/yellow]"]
+        cells.append(escape(str(Requirement(row.new_requirement).specifier)))
+        if show_wheels:
+            cells.append(
+                _wheels_cell(
+                    row.missing_wheels,
+                    unavailable=row.unavailable_wheels,
+                    pure_python=row.pure_python,
+                    platforms=row.wheel_platforms,
+                )
+            )
+        if note is not None:
+            status = f"[red]failed ({note})[/red]"
+        elif self.dry_run:
+            status = "not run"
+        elif row in self.failed:
+            status = "[red]failed[/red]"
+        else:
+            status = "[green]updated[/green]"
+        return [*cells, status]
 
     def table(self) -> Table:
         """
@@ -1286,17 +1401,20 @@ class BumpReport:
         -------
         `rich.table.Table`
             One row per planned update, with its old and new version
-            specifiers and whether it was made. When ``uv.lock`` was to
+            specifiers and whether it was made, and one per skipped
+            requirement. When ``uv.lock`` was to
             be updated, the caption says whether it was. When wheels were checked
             for any update, a "Wheels" column says whether the new
             minimum version has wheels, or which platforms it lacks
             them for, separating those that no release has wheels for.
             Pure-Python packages are marked as not needing wheels.
-            The status of a failed update with a reason refers to a
-            numbered note in the caption that gives the reason.
+            The status of a failed update with a reason, or of a skipped
+            requirement, refers to a numbered note in the caption that
+            gives the reason.
         """
         title = "Planned updates (dry run)" if self.dry_run else "Updates"
-        notes, note_numbers = self._failure_notes()
+        rows = self._rows()
+        notes, note_numbers = self._notes(rows)
         caption_lines = [escape(f"({number}) {note}") for note, number in notes.items()]
         lock_caption = _LOCK_CAPTIONS.get(self.lock_status)
         if lock_caption is not None:
@@ -1313,31 +1431,10 @@ class BumpReport:
         for column in (*columns, "Status"):
             table.add_column(column)
 
-        for planned in self.planned:
-            if planned in note_numbers:
-                status = f"[red]failed ({note_numbers[planned]})[/red]"
-            elif self.dry_run:
-                status = "not run"
-            elif planned in self.failed:
-                status = "[red]failed[/red]"
-            else:
-                status = "[green]updated[/green]"
-            cells = [
-                planned.category.label,
-                planned.original.name,
-                escape(str(planned.original.specifier) or "any"),
-                escape(str(Requirement(planned.new_requirement).specifier)),
-            ]
-            if show_wheels:
-                cells.append(
-                    _wheels_cell(
-                        planned.missing_wheels,
-                        unavailable=planned.unavailable_wheels,
-                        pure_python=planned.pure_python,
-                        platforms=planned.wheel_platforms,
-                    )
-                )
-            table.add_row(*cells, status)
+        for row in rows:
+            table.add_row(
+                *self._cells(row, note_numbers.get(row), show_wheels=show_wheels)
+            )
         return table
 
 
@@ -1433,6 +1530,9 @@ class BumpMinimumDependencies:
         self.inputs: Inputs = inputs
 
         self.client: PyPIClient = PyPIClient()
+
+        self.skipped: list[SkippedRequirement] = []
+        """The requirements skipped while planning, with the reasons."""
 
         if inputs.pyproject_file.name != "pyproject.toml":
             msg = (
@@ -1732,10 +1832,13 @@ class BumpMinimumDependencies:
                 f"error. Skipping.",
                 exc_info=exc_info,
             )
+            reason = f"Unexpected error ({type(exc_info).__name__}); see the log."
+            self.skipped.append(SkippedRequirement(requirement, category, reason))
             return None
         logger.warning(
             f"{self._cannot_update(requirement, category)} {reason} Skipping."
         )
+        self.skipped.append(SkippedRequirement(requirement, category, reason))
         return None
 
     @staticmethod
@@ -2002,8 +2105,11 @@ class BumpMinimumDependencies:
         -------
         list of `PlannedBump`
             The updates for project dependencies, then dependency
-            groups, then extras.
+            groups, then extras. The requirements skipped because
+            no new requirement could be found for them are in
+            `skipped`.
         """
+        self.skipped = []
         labels = ", ".join(c.label for c in self.categories_to_update) or "none"
         logger.info(f"Categories to update: {labels}")
         return [
@@ -2300,4 +2406,5 @@ class BumpMinimumDependencies:
             failure_reasons=failures,
             dry_run=self.inputs.dry_run,
             lock_status=lock_status,
+            skipped=tuple(self.skipped),
         )

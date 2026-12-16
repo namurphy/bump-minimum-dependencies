@@ -247,7 +247,10 @@ def main(  # ruff:ignore[PLR0913]
 
     The exit status is 1 when any `uv add` or `uv lock` command fails, or
     when a requirement is not updated because its package has more than one
-    entry in the same category, which `uv add` cannot handle.
+    entry in the same category, which `uv add` cannot handle. Requirements
+    that are skipped for other reasons, such as when PyPI lists no releases
+    of their package, are listed as skipped in the summary table, and don't
+    change the exit status.
 
     "Groups" refers to dependency groups while "extras" refers to
     categories of optional dependencies.
@@ -299,7 +302,7 @@ def main(  # ruff:ignore[PLR0913]
 
     report = bump_minimum_dependencies.run()
 
-    if report.planned:
+    if report.planned or report.skipped:
         Console(stderr=True).print(report.table())
     else:
         labels = ", ".join(
