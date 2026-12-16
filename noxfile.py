@@ -251,18 +251,24 @@ def bump_pyproject(session: nox.Session, package: str) -> None:
     session.log(f"Project: {path.name}")
     shutil.copy2("pyproject.original.toml", "pyproject.toml")
 
+    # nox points UV_PYTHON and UV_PROJECT_ENVIRONMENT at this session's
+    # virtual environment, which would make `uv add` use its Python even
+    # when the project's requires-python excludes it, so unset them.
     session.run(
         "bump-minimum-dependencies",
         *session.posargs,
+        env={"UV_PYTHON": None, "UV_PROJECT_ENVIRONMENT": None},
     )
 
+    # diff exits with 1 when the files differ and 0 when nothing was
+    # updated, which is not a failure.
     session.run(
         "diff",
         "--context=0",
         "pyproject.original.toml",
         "pyproject.toml",
         external=True,
-        success_codes=[1],
+        success_codes=[0, 1],
     )
 
 
