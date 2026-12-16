@@ -14,6 +14,7 @@ __all__ = [
     "select_minimum_version",
 ]
 
+import contextlib
 import dataclasses
 import datetime as dt
 import functools
@@ -21,7 +22,7 @@ import shlex
 import shutil
 import subprocess
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Literal, Self
 
@@ -37,7 +38,7 @@ from rich.table import Table
 from uv import find_uv_bin
 
 from bump_minimum_dependencies import utils
-from bump_minimum_dependencies.inputs import Inputs, WheelMode
+from bump_minimum_dependencies.inputs import Inputs
 from bump_minimum_dependencies.logging import log_uv_command, logger, package_prefix
 from bump_minimum_dependencies.pypi import PyPIClient
 from bump_minimum_dependencies.pyproject import PyProject
@@ -300,73 +301,23 @@ def _select_by_date(
     return new_minimum_version
 
 
-def _same_minor(a: Version, b: Version) -> bool:
-    """
-    Return `True` if two versions have the same epoch, major and minor
-    version.
-
-    Examples
-    --------
-    >>> _same_minor(Version("1.2.0"), Version("1.2.5"))
-    True
-    """
-    return (a.epoch, a.major, a.minor) == (b.epoch, b.major, b.minor)
+@contextlib.contextmanager
+def _logging_disabled() -> Iterator[None]:
+    """Disable the logger temporarily."""
+    disabled = logger.disabled
+    logger.disabled = True
+    try:
+        yield
+    finally:
+        logger.disabled = disabled
 
 
-def _prefer_wheels(
-    selected: Version,
-    releases: Mapping[Version, dt.date],
-    *,
-    cooldown_date: dt.date,
-    missing_wheels: Callable[[Version], Sequence[object]],
-    prefix: str = "",
-) -> Version:
-    """
-    Raise a selected minimum version that has no wheels to the lowest
-    release with wheels in the same minor series, made before
-    ``cooldown_date``. Keep it, with a warning that names the missing
-    wheel targets, when there is none.
-    """
-    missing = missing_wheels(selected)
-    if not missing:
-        return selected
-
-    with_wheels = [
-        version
-        for version, release_date in releases.items()
-        if version > selected
-        and _same_minor(version, selected)
-        and release_date < cooldown_date
-        and not missing_wheels(version)
-    ]
-
-    if not with_wheels:
-        logger.warning(
-            f"{prefix} {selected!s} has no wheels for "
-            f"{', '.join(str(target) for target in missing)}, and no later "
-            f"release in its minor series made before "
-            f"{cooldown_date.isoformat()} has wheels for all wheel targets. "
-            f"Keeping {selected!s}."
-        )
-        return selected
-
-    new_minimum_version = min(with_wheels)
-    logger.info(
-        f"{prefix} Bumping micro version from {selected!s} "
-        f"({releases[selected].isoformat()}) to {new_minimum_version!s} "
-        f"({releases[new_minimum_version].isoformat()}), the first release "
-        f"with wheels for all wheel targets."
-    )
-    return new_minimum_version
-
-
-def select_minimum_version(  # ruff:ignore[PLR0913]
+def select_minimum_version(
     releases: Mapping[Version, dt.date],
     *,
     drop_date: dt.date,
     cooldown_date: dt.date,
     prefix: str = "",
-    wheels: WheelMode = "ignore",
     missing_wheels: Callable[[Version], Sequence[object]] | None = None,
 ) -> Version:
     """
@@ -379,12 +330,10 @@ def select_minimum_version(  # ruff:ignore[PLR0913]
     earliest release. Except in the last case, the micro version may
     then be raised by `_adjust_micro`.
 
-    With ``wheels="require"``, releases without wheels are left out
-    before selecting, so a minor series starts at its first release
-    with wheels. With ``wheels="prefer"``, a selected version without
-    wheels is raised to the first release with wheels in the same minor
-    series made before ``cooldown_date``, if there is one. When no
-    release has wheels, ``wheels`` is ignored.
+    When ``missing_wheels`` is given, releases without the wheels
+    needed are left out before selecting, so a minor series starts at
+    its first release with wheels. When no release has them, wheels are
+    not checked.
 
     Parameters
     ----------
@@ -402,15 +351,12 @@ def select_minimum_version(  # ruff:ignore[PLR0913]
     prefix : str, optional
         A prefix for log messages.
 
-    wheels : {"ignore", "prefer", "require"}, optional
-        How to take wheels into account.
-
     missing_wheels : callable, optional
         A function that returns the wheel targets, such as
         `~bump_minimum_dependencies.wheels.WheelTarget` objects, that a
         version has no wheels for; a version has the wheels needed when
-        it returns an empty sequence. Required unless ``wheels`` is
-        ``"ignore"``.
+        it returns an empty sequence. If not given, wheels are not
+        checked.
 
     Returns
     -------
@@ -421,10 +367,6 @@ def select_minimum_version(  # ruff:ignore[PLR0913]
     ------
     NoReleasesError
         If no minor releases can be identified.
-
-    ValueError
-        If ``missing_wheels`` is not given and ``wheels`` is not
-        ``"ignore"``.
 
     Examples
     --------
@@ -449,43 +391,41 @@ def select_minimum_version(  # ruff:ignore[PLR0913]
     ...     releases,
     ...     drop_date=dt.date(2020, 6, 1),
     ...     cooldown_date=dt.date(2021, 6, 1),
-    ...     wheels="require",
     ...     missing_wheels=lambda v: [] if v >= Version("1.1.1") else ["linux"],
     ... )
     <Version('1.1.1')>
     """
-    if wheels != "ignore":
-        if missing_wheels is None:
-            msg = f"missing_wheels is required when wheels={wheels!r}."
-            raise ValueError(msg)
-        if all(missing_wheels(version) for version in releases):
-            logger.info(
-                f"{prefix} No release has wheels for all wheel targets. "
-                f"Selecting the minimum version without checking for wheels."
-            )
-            wheels = "ignore"
+    if missing_wheels is not None and all(
+        missing_wheels(version) for version in releases
+    ):
+        logger.info(
+            f"{prefix} No release has wheels for all wheel targets. "
+            f"Selecting the minimum version without checking for wheels."
+        )
+        missing_wheels = None
 
-    if wheels == "require" and missing_wheels is not None:
+    if missing_wheels is not None:
+        with _logging_disabled():
+            unchecked = _select_by_date(
+                releases,
+                drop_date=drop_date,
+                cooldown_date=cooldown_date,
+                prefix=prefix,
+            )
+        if missing := missing_wheels(unchecked):
+            logger.info(
+                f"{prefix} Skipping {unchecked!s}, which has no wheels for "
+                f"{', '.join(str(target) for target in missing)}."
+            )
         releases = {
             version: release_date
             for version, release_date in releases.items()
             if not missing_wheels(version)
         }
 
-    new_minimum_version = _select_by_date(
+    return _select_by_date(
         releases, drop_date=drop_date, cooldown_date=cooldown_date, prefix=prefix
     )
-
-    if wheels == "prefer" and missing_wheels is not None:
-        new_minimum_version = _prefer_wheels(
-            new_minimum_version,
-            releases,
-            cooldown_date=cooldown_date,
-            missing_wheels=missing_wheels,
-            prefix=prefix,
-        )
-
-    return new_minimum_version
 
 
 def _name_in(name: str, names: Iterable[str]) -> bool:
@@ -517,8 +457,8 @@ class BumpSinglePackage:
         created if not provided; pass a shared one to reuse its cache.
 
     wheel_targets : sequence of `~bump_minimum_dependencies.wheels.WheelTarget`, optional
-        The targets that a release needs wheels for. Required unless
-        ``inputs.wheels`` is ``"ignore"``.
+        The targets that a release needs wheels for. Required if
+        ``inputs.require_wheels`` is `True`.
 
     lowest_python : tuple of int, optional
         The lowest minor version of Python that the project supports,
@@ -678,8 +618,9 @@ class BumpSinglePackage:
                 drop_date=self.inputs.drop_date,
                 cooldown_date=self.inputs.cooldown_date,
                 prefix=self.prefix,
-                wheels=self.inputs.wheels,
-                missing_wheels=self.missing_wheel_targets,
+                missing_wheels=(
+                    self.missing_wheel_targets if self.inputs.require_wheels else None
+                ),
             )
         )
 
@@ -1117,21 +1058,21 @@ class BumpMinimumDependencies:
     def _wheel_targets(self) -> list[WheelTarget] | None:
         """
         Get the targets that releases need wheels for, or `None` when
-        wheels are ignored.
+        wheels are not required.
 
         Raises
         ------
         ValueError
-            If wheels are not ignored and ``project.requires-python`` is
+            If wheels are required and ``project.requires-python`` is
             missing, invalid, or allows no version of Python 3.
         """
-        if self.inputs.wheels == "ignore":
+        if not self.inputs.require_wheels:
             return None
 
         requires_python = self.pyproject.requires_python
         if requires_python is None:
             msg = (
-                f"--wheels={self.inputs.wheels} needs project.requires-python "
+                f"--require-wheels needs project.requires-python "
                 f"in {self.inputs.pyproject_file}, to know which version of "
                 f"Python to check wheels for."
             )

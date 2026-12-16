@@ -14,7 +14,6 @@ from bump_minimum_dependencies.inputs import (
     DEFAULT_COOLDOWN_MONTHS,
     DEFAULT_DROP_MONTHS,
     Inputs,
-    WheelMode,
 )
 from bump_minimum_dependencies.logging import configure_logging
 from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
@@ -134,15 +133,12 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     ),
 )
 @click.option(
-    "--wheels",
-    default="ignore",
-    type=click.Choice(["ignore", "prefer", "require"]),
+    "--require-wheels",
+    default=False,
+    is_flag=True,
     help=(
-        "Whether the new minimum version needs wheels for the lowest Python "
-        "version allowed by project.requires-python, on each --wheel-platform. "
-        "With 'prefer', a minimum version without wheels is raised to the first "
-        "micro release with wheels, if one was made before the cooldown date. "
-        "With 'require', releases without wheels are not considered. Packages "
+        "Only consider releases with wheels for the lowest Python version "
+        "allowed by project.requires-python, on each --wheel-platform. Packages "
         "that never published such wheels are bumped without checking for them."
     ),
 )
@@ -151,7 +147,7 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     default=[],
     type=click.Choice(list(PLATFORMS)),
     help=(
-        "A platform to check for wheels with --wheels. Can be used multiple "
+        "A platform to check for wheels with --require-wheels. Can be used multiple "
         f"times. Defaults to {', '.join(DEFAULT_PLATFORMS)}. Linux platforms "
         "accept manylinux wheels for glibc 2.28 or older, and macOS platforms "
         "accept wheels for macOS 14 or older."
@@ -196,7 +192,7 @@ def main(  # ruff:ignore[PLR0913]
     skip_extra: tuple[str, ...] | list[str],
     dry_run: bool,
     bump_markers: bool,
-    wheels: WheelMode,
+    require_wheels: bool,
     wheel_platform: tuple[str, ...] | list[str],
     ignore_requires_python: bool,
     verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"],
@@ -226,8 +222,8 @@ def main(  # ruff:ignore[PLR0913]
     """
     configure_logging(verbosity)
 
-    if wheel_platform and wheels == "ignore":
-        msg = "--wheel-platform needs --wheels=prefer or --wheels=require."
+    if wheel_platform and not require_wheels:
+        msg = "--wheel-platform needs --require-wheels."
         raise click.ClickException(msg)
 
     if cooldown_months > drop_months:
@@ -258,7 +254,7 @@ def main(  # ruff:ignore[PLR0913]
         verbosity=verbosity,
         dry_run=dry_run,
         bump_markers=bump_markers,
-        wheels=wheels,
+        require_wheels=require_wheels,
         wheel_platform=wheel_platform,
         ignore_requires_python=ignore_requires_python,
     )

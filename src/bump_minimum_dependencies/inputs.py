@@ -7,7 +7,6 @@ __all__ = [
     "DEFAULT_COOLDOWN_MONTHS",
     "DEFAULT_DROP_MONTHS",
     "Inputs",
-    "WheelMode",
 ]
 
 import dataclasses
@@ -29,9 +28,6 @@ DAYS_PER_MONTH = 30.44
 def _make_normalized_name_set(iterable: tuple[str, ...]) -> frozenset[str]:
     return frozenset(canonicalize_name(s) for s in iterable)
 
-
-WheelMode = Literal["ignore", "prefer", "require"]
-"""How to take wheels into account when selecting a minimum version."""
 
 _VerbosityLiteral = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"]
 
@@ -61,7 +57,7 @@ class Inputs:
     skip_extra: tuple[str, ...]
     dry_run: bool
     bump_markers: bool
-    wheels: WheelMode
+    require_wheels: bool
     wheel_platform: tuple[str, ...]
     ignore_requires_python: bool
     verbosity: _VerbosityLiteral
@@ -83,7 +79,7 @@ class Inputs:
         skip_extra: tuple[str, ...] | list[str] = (),
         dry_run: bool = False,
         bump_markers: bool = False,
-        wheels: WheelMode = "ignore",
+        require_wheels: bool = False,
         wheel_platform: tuple[str, ...] | list[str] = (),
         ignore_requires_python: bool = False,
         verbosity: _VerbosityLiteral = "WARNING",
@@ -103,7 +99,7 @@ class Inputs:
             "skip_extra": tuple(skip_extra),
             "dry_run": dry_run,
             "bump_markers": bump_markers,
-            "wheels": wheels,
+            "require_wheels": require_wheels,
             "wheel_platform": tuple(wheel_platform),
             "ignore_requires_python": ignore_requires_python,
             "verbosity": verbosity,

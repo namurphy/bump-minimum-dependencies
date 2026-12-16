@@ -155,7 +155,7 @@ def test_cli_bump_markers(
     )
 
 
-WHEELS_DATA = Path(__file__).parent / "data" / "wheels_require_24_21"
+WHEELS_DATA = Path(__file__).parent / "data" / "require_wheels_24_21"
 
 
 @pytest.mark.parametrize(
@@ -163,10 +163,10 @@ WHEELS_DATA = Path(__file__).parent / "data" / "wheels_require_24_21"
     [
         pytest.param([], "uv add --frozen 'numpy>=2'\n", id="ignore"),
         pytest.param(
-            ["--wheels=require"], "uv add --frozen 'numpy>=2.1'\n", id="require"
+            ["--require-wheels"], "uv add --frozen 'numpy>=2.1'\n", id="require"
         ),
         pytest.param(
-            ["--wheels=require", "--wheel-platform=linux-x86_64"],
+            ["--require-wheels", "--wheel-platform=linux-x86_64"],
             "uv add --frozen 'numpy>=2.1'\n",
             id="require on one platform",
         ),
@@ -196,7 +196,7 @@ def test_cli_wheel_platform_needs_wheels() -> None:  # ruff:ignore[D103]
         ],
     )
     assert result.exit_code == 1
-    assert "--wheel-platform needs --wheels" in result.output
+    assert "--wheel-platform needs --require-wheels" in result.output
 
 
 def test_cli_wheels_need_requires_python(  # ruff:ignore[D103]
@@ -206,7 +206,7 @@ def test_cli_wheels_need_requires_python(  # ruff:ignore[D103]
         '[project]\nname = "a"\ndependencies = ["numpy"]\n'
     )
     monkeypatch.chdir(tmp_path)
-    result = CliRunner().invoke(main, ["--dry-run", "--wheels=prefer"])
+    result = CliRunner().invoke(main, ["--dry-run", "--require-wheels"])
     assert result.exit_code == 1
     assert "needs project.requires-python" in result.output
 
