@@ -1080,3 +1080,35 @@ def test_require_wheels_skips_pure_python(  # ruff:ignore[D103]
     )
     assert package.is_pure_python is pure
     assert package.oldest_supported_release() == expected
+
+
+@pytest.mark.parametrize("require_wheels", [True, False])
+def test_require_wheels_sdist_only(  # ruff:ignore[D103]
+    freezer,  # ruff:ignore[ANN001]
+    caplog: pytest.LogCaptureFixture,
+    require_wheels: bool,  # ruff:ignore[FBT001]
+) -> None:
+    # A package that has only ever shipped sdists is not exempt as pure
+    # Python, but since no release has wheels, the minimum is chosen by
+    # date alone, as without --require-wheels.
+    freezer.move_to("2026-01-01")
+    client = FakeClient(
+        {
+            "1.0": [("a-1.0.tar.gz", None)],
+            "1.1": [("a-1.1.tar.gz", None)],
+            "1.2": [("a-1.2.tar.gz", None)],
+        },
+        dates={"1.0": "2023-06-01", "1.1": "2024-02-01", "1.2": "2025-01-01"},
+    )
+    package = bump.BumpSinglePackage(
+        "a",
+        Inputs(require_wheels=require_wheels),
+        client=client,
+        wheel_targets=wheel_targets(">=3.13"),
+    )
+    assert package.is_pure_python is False
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert package.oldest_supported_release() == "1.1"
+    assert (
+        "No release has wheels for all wheel targets" in caplog.text
+    ) is require_wheels
