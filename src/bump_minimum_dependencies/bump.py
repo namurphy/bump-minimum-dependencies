@@ -6,6 +6,7 @@ __all__ = [
     "BumpSinglePackage",
     "Category",
     "InvalidSelectionError",
+    "NoSupportedReleasesError",
     "PlannedBump",
     "combine_requirements",
     "get_new_requirement_for_package",
@@ -42,6 +43,8 @@ from bump_minimum_dependencies.pypi import PyPIClient
 from bump_minimum_dependencies.pyproject import PyProject
 from bump_minimum_dependencies.wheels import (
     WheelTarget,
+    allows_python,
+    lowest_python_version,
     missing_wheel_targets,
     wheel_targets,
 )
@@ -49,6 +52,13 @@ from bump_minimum_dependencies.wheels import (
 
 class NoReleasesError(Exception):
     """When no releases of a package can be identified."""
+
+
+class NoSupportedReleasesError(Exception):
+    """
+    When no release of a package supports the lowest version of Python
+    that the project supports.
+    """
 
 
 class InvalidSelectionError(ValueError):
@@ -509,6 +519,17 @@ class BumpSinglePackage:
     wheel_targets : sequence of `~bump_minimum_dependencies.wheels.WheelTarget`, optional
         The targets that a release needs wheels for. Required unless
         ``inputs.wheels`` is ``"ignore"``.
+
+    lowest_python : tuple of int, optional
+        The lowest minor version of Python that the project supports,
+        such as ``(3, 11)``. If given, releases whose ``Requires-Python``
+        excludes it are left out. Upper bounds in ``Requires-Python``
+        are ignored, as uv does.
+
+    Raises
+    ------
+    NoSupportedReleasesError
+        If the package has releases, but none supports ``lowest_python``.
     """
 
     def __init__(
@@ -518,6 +539,7 @@ class BumpSinglePackage:
         *,
         client: PyPIClient | None = None,
         wheel_targets: Sequence[WheelTarget] | None = None,
+        lowest_python: tuple[int, int] | None = None,
     ) -> None:
         self.name = name
         self.client: PyPIClient = client if client is not None else PyPIClient()
@@ -526,6 +548,45 @@ class BumpSinglePackage:
         )
         self.inputs = inputs
         self.wheel_targets: Sequence[WheelTarget] | None = wheel_targets
+        if lowest_python is not None:
+            self.versions_to_release_dates = self._supporting_python(lowest_python)
+
+    def _supporting_python(
+        self, lowest_python: tuple[int, int]
+    ) -> dict[Version, dt.date]:
+        """
+        Get the release dates of the versions with a file whose
+        ``Requires-Python`` lower bounds allow ``lowest_python``.
+        """
+        files = self.client.release_files(self.name)
+        supported = {
+            version: release_date
+            for version, release_date in self.versions_to_release_dates.items()
+            if any(
+                allows_python(
+                    file.requires_python, lowest_python, ignore_upper_bounds=True
+                )
+                for file in files.get(version, [])
+            )
+        }
+        excluded = sorted(set(self.versions_to_release_dates) - set(supported))
+        python = ".".join(str(n) for n in lowest_python)
+
+        if excluded and not supported:
+            msg = (
+                f"No release supports Python {python}, the lowest version "
+                f"allowed by project.requires-python."
+            )
+            raise NoSupportedReleasesError(msg)
+
+        if excluded:
+            logger.info(
+                f"{self.prefix} Leaving out {len(excluded)} releases whose "
+                f"Requires-Python excludes Python {python} (oldest "
+                f"{excluded[0]!s}, newest {excluded[-1]!s})."
+            )
+
+        return supported
 
     @property
     def prefix(self) -> str:
@@ -675,10 +736,15 @@ def get_new_requirement_for_package(
     *,
     client: PyPIClient | None = None,
     wheel_targets: Sequence[WheelTarget] | None = None,
+    lowest_python: tuple[int, int] | None = None,
 ) -> str | None:
     """Combine the time-based requirement with the original requirement."""
     package_bumper = BumpSinglePackage(
-        requirement.name, inputs=inputs, client=client, wheel_targets=wheel_targets
+        requirement.name,
+        inputs=inputs,
+        client=client,
+        wheel_targets=wheel_targets,
+        lowest_python=lowest_python,
     )
     logger.debug(
         f"{package_prefix(requirement.name)} Original specifier: {requirement.specifier!s}",
@@ -970,6 +1036,7 @@ class BumpMinimumDependencies:
         _ = self.categories_to_update
 
         self.wheel_targets: list[WheelTarget] | None = self._wheel_targets()
+        self.lowest_python: tuple[int, int] | None = self._lowest_python()
 
         first_message = (
             f"Bumping minimum dependencies for {inputs.pyproject_file.resolve()}"
@@ -981,6 +1048,37 @@ class BumpMinimumDependencies:
 
         logger.info(first_message)
         logger.info(second_message)
+
+    def _lowest_python(self) -> tuple[int, int] | None:
+        """
+        Get the lowest minor version of Python that the project supports,
+        or `None` if releases should not be checked against it.
+        """
+        if self.inputs.ignore_requires_python:
+            return None
+
+        try:
+            requires_python = self.pyproject.requires_python
+            if requires_python is None:
+                logger.debug(
+                    "project.requires-python is not given, so the "
+                    "Requires-Python of releases is not checked."
+                )
+                return None
+            lowest_python = lowest_python_version(requires_python)
+        except ValueError as exc:
+            logger.warning(
+                f"Not checking the Requires-Python of releases, because "
+                f"project.requires-python cannot be used: {exc}"
+            )
+            return None
+
+        logger.info(
+            f"Leaving out releases whose Requires-Python excludes Python "
+            f"{lowest_python[0]}.{lowest_python[1]}, the lowest version "
+            f"allowed by project.requires-python."
+        )
+        return lowest_python
 
     def _wheel_targets(self) -> list[WheelTarget] | None:
         """
@@ -1191,10 +1289,13 @@ class BumpMinimumDependencies:
                 inputs=inputs,
                 client=self.client,
                 wheel_targets=self.wheel_targets,
+                lowest_python=self.lowest_python,
             )
         except NoReleasesError:
             msg = f"{prefix} No releases identified from PyPI. Skipping."
             logger.warning(msg)
+        except NoSupportedReleasesError as exc:
+            logger.warning(f"{prefix} {exc} Skipping.")
         except requests.HTTPError as exc:
             msg = f"{prefix} Cannot retrieve metadata from PyPI ({exc}). Skipping."
             logger.warning(msg)

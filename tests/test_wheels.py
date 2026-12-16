@@ -166,3 +166,19 @@ def test_missing_wheel_targets_any_wheel_allows() -> None:  # ruff:ignore[D103]
     assert missing_wheel_targets(files, targets) == [
         WheelTarget((3, 13), "linux-x86_64")
     ]
+
+
+@pytest.mark.parametrize(
+    ("requires_python", "expected"),
+    [
+        ("<3.13,>=3.9", True),
+        ("<=3.12", True),
+        (">=3.14,<4", False),
+        (">=3.9,!=3.13.*", False),
+    ],
+)
+def test_allows_python_ignore_upper_bounds(  # ruff:ignore[D103]
+    requires_python: str,
+    expected: bool,  # ruff:ignore[FBT001]
+) -> None:
+    assert allows_python(requires_python, (3, 13), ignore_upper_bounds=True) is expected

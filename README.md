@@ -91,6 +91,12 @@ Options:
                                   manylinux wheels for glibc 2.28 or older,
                                   and macOS platforms accept wheels for macOS
                                   14 or older.
+  --ignore-requires-python        Also consider releases whose Requires-Python
+                                  excludes the lowest Python version allowed
+                                  by project.requires-python. By default they
+                                  are left out, because uv cannot lock a
+                                  project with them. Upper bounds in Requires-
+                                  Python are ignored, as uv does.
   --verbosity [DEBUG|INFO|WARNING|ERROR|CRITICAL|NOTSET]
                                   Logging verbosity level.  [default: WARNING]
   --version                       Show the version and exit.
@@ -172,6 +178,8 @@ bump-minimum-dependencies --wheels=require
 - This tool does not guarantee that an environment can be created that includes the minimum allowed versions of all direct dependencies, but this can be tested with `uv lock --resolution=lowest-direct --dry-run`.
 
 - With `--wheels`, only wheels for CPython (not the free-threaded build) and the platforms given by `--wheel-platform` are checked. Linux targets accept manylinux wheels for glibc 2.28 or older (not musllinux), and macOS targets accept wheels for macOS 14 or older.
+
+- By default, releases whose `Requires-Python` excludes the lowest Python version allowed by `project.requires-python` are left out, because uv requires every dependency to support the project's whole Python range and cannot lock otherwise. As in uv, upper bounds such as `<3.13` are ignored. Use `--ignore-requires-python` to turn this off. Packages with no release that supports that Python version are skipped with a warning.
 
 - Requirements that use `==`, `~=`, or multiple `!=` comparisons or non-standard [version specifiers] might not be updated.
 

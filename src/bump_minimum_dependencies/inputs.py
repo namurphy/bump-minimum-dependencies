@@ -63,6 +63,7 @@ class Inputs:
     bump_markers: bool
     wheels: WheelMode
     wheel_platform: tuple[str, ...]
+    ignore_requires_python: bool
     verbosity: _VerbosityLiteral
 
     def __init__(  # ruff:ignore[PLR0913]
@@ -84,6 +85,7 @@ class Inputs:
         bump_markers: bool = False,
         wheels: WheelMode = "ignore",
         wheel_platform: tuple[str, ...] | list[str] = (),
+        ignore_requires_python: bool = False,
         verbosity: _VerbosityLiteral = "WARNING",
     ) -> None:
         values = {
@@ -103,6 +105,7 @@ class Inputs:
             "bump_markers": bump_markers,
             "wheels": wheels,
             "wheel_platform": tuple(wheel_platform),
+            "ignore_requires_python": ignore_requires_python,
             "verbosity": verbosity,
         }
         # The dataclass is frozen, so attributes are set this way once.

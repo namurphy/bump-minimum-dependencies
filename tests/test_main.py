@@ -209,3 +209,34 @@ def test_cli_wheels_need_requires_python(  # ruff:ignore[D103]
     result = CliRunner().invoke(main, ["--dry-run", "--wheels=prefer"])
     assert result.exit_code == 1
     assert "needs project.requires-python" in result.output
+
+
+REQUIRES_PYTHON_DATA = Path(__file__).parent / "data" / "requires_python_12_6"
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        pytest.param([], "uv add --frozen 'numpy>=2.2'\n", id="checked"),
+        pytest.param(
+            ["--ignore-requires-python"],
+            "uv add --frozen 'numpy>=2.4.1'\n",
+            id="ignored",
+        ),
+    ],
+)
+def test_cli_ignore_requires_python(  # ruff:ignore[D103]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    args: list[str],
+    expected: str,
+) -> None:
+    freezer.move_to("2026-12-15")
+    shutil.copy(REQUIRES_PYTHON_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(
+        main, ["--dry-run", "--drop-months=12", "--cooldown-months=6", *args]
+    )
+    assert result.exit_code == 0, result.output
+    assert result.stdout == expected

@@ -193,13 +193,19 @@ def _allows_minor(specifier: SpecifierSet, python_version: tuple[int, int]) -> b
 
 
 @functools.cache
-def allows_python(requires_python: str | None, python_version: tuple[int, int]) -> bool:
+def allows_python(
+    requires_python: str | None,
+    python_version: tuple[int, int],
+    *,
+    ignore_upper_bounds: bool = False,
+) -> bool:
     """
     Check whether a ``Requires-Python`` specifier allows a minor version
     of Python.
 
     A minor version is allowed when any of its micro versions is. Upper
-    bounds count too, as they do for installers such as pip.
+    bounds count too, as they do for installers such as pip, unless
+    ``ignore_upper_bounds`` is `True`.
 
     Parameters
     ----------
@@ -210,6 +216,10 @@ def allows_python(requires_python: str | None, python_version: tuple[int, int]) 
 
     python_version : tuple of int
         The major and minor version, such as ``(3, 13)``.
+
+    ignore_upper_bounds : bool, optional
+        If `True`, ignore ``<`` and ``<=`` clauses, as uv does when it
+        checks the ``Requires-Python`` of dependencies.
 
     Returns
     -------
@@ -224,6 +234,8 @@ def allows_python(requires_python: str | None, python_version: tuple[int, int]) 
     True
     >>> allows_python(None, (3, 13))
     True
+    >>> allows_python("<3.13,>=3.9", (3, 13), ignore_upper_bounds=True)
+    True
     """
     if not requires_python:
         return True
@@ -231,6 +243,10 @@ def allows_python(requires_python: str | None, python_version: tuple[int, int]) 
         specifier = SpecifierSet(requires_python)
     except InvalidSpecifier:
         return True
+    if ignore_upper_bounds:
+        specifier = SpecifierSet(
+            ",".join(str(s) for s in specifier if s.operator not in {"<", "<="})
+        )
     return _allows_minor(specifier, python_version)
 
 

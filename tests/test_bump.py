@@ -15,9 +15,10 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 from rich.console import Console
 
-from bump_minimum_dependencies import bump
+from bump_minimum_dependencies import bump, utils
 from bump_minimum_dependencies.inputs import Inputs
 from bump_minimum_dependencies.logging import logger
+from bump_minimum_dependencies.pypi import PyPIClient
 
 DEFAULT_TEST_VERBOSITY = "DEBUG"
 
@@ -291,6 +292,17 @@ def get_errmsg_from_file_comparison(  # ruff:ignore[D103]
             "wheels_prefer_24_21",
             "2026-06-15",
             {"wheels": "prefer", "verbosity": DEFAULT_TEST_VERBOSITY},
+        ),
+        # Without checking Requires-Python, numpy 2.4.1 would be chosen,
+        # but it needs Python 3.11 and the project supports Python 3.10.
+        (
+            "requires_python_12_6",
+            "2026-12-15",
+            {
+                "drop_months": 12,
+                "cooldown_months": 6,
+                "verbosity": DEFAULT_TEST_VERBOSITY,
+            },
         ),
     ],
 )
@@ -940,3 +952,86 @@ def test_category_names_normalized(  # ruff:ignore[D103]
     pyproject.write_text(NAMES_PYPROJECT)
     bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject, **kwargs))
     assert bumper.categories_to_update == expected
+
+
+class FakeClient(PyPIClient):
+    """A client with fixed release files, keyed by version string."""
+
+    def __init__(self, files: dict[str, list[tuple[str, str | None]]]) -> None:
+        super().__init__()
+        self.files = {
+            Version(version): [
+                utils.ReleaseFile(filename, dt.date(2024, 1, 1), requires_python)
+                for filename, requires_python in version_files
+            ]
+            for version, version_files in files.items()
+        }
+
+    def release_files(self, name: str) -> dict[Version, list[utils.ReleaseFile]]:  # ruff:ignore[ARG002]
+        """Get the release files."""
+        return self.files
+
+    def release_dates(self, name: str) -> dict[Version, dt.date]:  # ruff:ignore[ARG002]
+        """Get the release dates."""
+        return {version: dt.date(2024, 1, 1) for version in self.files}
+
+
+def test_bump_single_package_lowest_python() -> None:  # ruff:ignore[D103]
+    client = FakeClient(
+        {
+            "1.0": [("a-1.0.tar.gz", None)],
+            "1.1": [("a-1.1.tar.gz", "<3.13,>=3.9")],
+            "1.2": [("a-1.2.tar.gz", ">=3.11"), ("a-1.2-py3-none-any.whl", ">=3.10")],
+            "1.3": [("a-1.3.tar.gz", ">=3.11")],
+            "1.4": [("a-1.4.tar.gz", ">=3.10,!=3.10.*")],
+        }
+    )
+    package = bump.BumpSinglePackage(
+        "a",
+        Inputs(),
+        client=client,
+        lowest_python=(3, 10),
+    )
+    assert sorted(package.versions_to_release_dates) == [
+        Version("1.0"),
+        Version("1.1"),
+        Version("1.2"),
+    ]
+
+
+def test_bump_single_package_no_supported_releases() -> None:  # ruff:ignore[D103]
+    client = FakeClient({"1.0": [("a-1.0.tar.gz", ">=3.12")]})
+    with pytest.raises(bump.NoSupportedReleasesError, match=r"Python 3\.10"):
+        bump.BumpSinglePackage(
+            "a",
+            Inputs(),
+            client=client,
+            lowest_python=(3, 10),
+        )
+
+
+@pytest.mark.parametrize(
+    ("project", "kwargs", "expected"),
+    [
+        pytest.param('requires-python = ">=3.10.2"', {}, (3, 10), id="given"),
+        pytest.param("", {}, None, id="missing"),
+        pytest.param('requires-python = "~=2.7"', {}, None, id="no Python 3"),
+        pytest.param('requires-python = ">=3.6.*"', {}, None, id="invalid"),
+        pytest.param(
+            'requires-python = ">=3.10"',
+            {"ignore_requires_python": True},
+            None,
+            id="ignored",
+        ),
+    ],
+)
+def test_lowest_python(  # ruff:ignore[D103]
+    tmp_path: Path,
+    project: str,
+    kwargs: dict[str, typing.Any],
+    expected: tuple[int, int] | None,
+) -> None:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(f'[project]\nname = "a"\n{project}\n')
+    bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject, **kwargs))
+    assert bumper.lowest_python == expected
