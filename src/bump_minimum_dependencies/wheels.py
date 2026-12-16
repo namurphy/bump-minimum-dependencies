@@ -6,6 +6,7 @@ __all__ = [
     "WheelTarget",
     "allows_python",
     "has_compatible_wheel",
+    "has_only_pure_wheels",
     "lowest_python_version",
     "missing_wheel_targets",
     "wheel_targets",
@@ -356,6 +357,44 @@ def missing_wheel_targets(
             for tags, requires_python in wheels
         )
     ]
+
+
+def has_only_pure_wheels(files: Iterable[str | ReleaseFile]) -> bool:
+    """
+    Check whether a release has wheels, all of them pure Python.
+
+    A pure-Python wheel has the ABI tag ``none`` and the platform tag
+    ``any``, such as ``py3-none-any``.
+
+    Parameters
+    ----------
+    files : iterable of str or `~bump_minimum_dependencies.utils.ReleaseFile`
+        The files of one release, or their names. Files that are not
+        wheels, and wheels with invalid names, are ignored.
+
+    Returns
+    -------
+    bool
+        `True` if the release has at least one wheel and every wheel is
+        pure Python.
+
+    Examples
+    --------
+    >>> has_only_pure_wheels(["a-1.0-py3-none-any.whl", "a-1.0.tar.gz"])
+    True
+    >>> has_only_pure_wheels(
+    ...     ["a-1.0-py3-none-any.whl", "a-1.0-cp313-cp313-win_amd64.whl"]
+    ... )
+    False
+    >>> has_only_pure_wheels(["a-1.0.tar.gz"])
+    False
+    """
+    wheels = _wheels(files)
+    return bool(wheels) and all(
+        tag.abi == "none" and tag.platform == "any"
+        for tags, _ in wheels
+        for tag in tags
+    )
 
 
 def has_compatible_wheel(

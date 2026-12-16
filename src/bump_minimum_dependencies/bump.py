@@ -45,6 +45,7 @@ from bump_minimum_dependencies.pyproject import PyProject
 from bump_minimum_dependencies.wheels import (
     WheelTarget,
     allows_python,
+    has_only_pure_wheels,
     lowest_python_version,
     missing_wheel_targets,
     wheel_targets,
@@ -606,21 +607,41 @@ class BumpSinglePackage:
         """
         return not self.missing_wheel_targets(version)
 
+    @functools.cached_property
+    def is_pure_python(self) -> bool:
+        """
+        `True` if the newest release has wheels, all of them pure Python
+        (such as ``py3-none-any``).
+        """
+        if not self._files:
+            return False
+        return has_only_pure_wheels(self._files[max(self._files)])
+
     def oldest_supported_release(self) -> str:
         """
         Get the oldest supported release of the package.
 
+        With ``inputs.require_wheels``, wheels are not checked for a
+        pure-Python package (see `is_pure_python`), since building one
+        from its sdist needs no compilers.
+
         See `~bump_minimum_dependencies.bump.select_minimum_version`.
         """
+        require_wheels = self.inputs.require_wheels
+        if require_wheels and self.is_pure_python:
+            logger.debug(
+                f"{self.prefix} Not checking for wheels, since the newest "
+                f"release has only pure-Python wheels."
+            )
+            require_wheels = False
+
         return utils.normalize_requirement_string(
             select_minimum_version(
                 self.versions_to_release_dates,
                 drop_date=self.inputs.drop_date,
                 cooldown_date=self.inputs.cooldown_date,
                 prefix=self.prefix,
-                missing_wheels=(
-                    self.missing_wheel_targets if self.inputs.require_wheels else None
-                ),
+                missing_wheels=self.missing_wheel_targets if require_wheels else None,
             )
         )
 

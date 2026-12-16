@@ -11,6 +11,7 @@ from bump_minimum_dependencies.wheels import (
     WheelTarget,
     allows_python,
     has_compatible_wheel,
+    has_only_pure_wheels,
     lowest_python_version,
     missing_wheel_targets,
     wheel_targets,
@@ -182,3 +183,23 @@ def test_allows_python_ignore_upper_bounds(  # ruff:ignore[D103]
     expected: bool,  # ruff:ignore[FBT001]
 ) -> None:
     assert allows_python(requires_python, (3, 13), ignore_upper_bounds=True) is expected
+
+
+@pytest.mark.parametrize(
+    ("filenames", "expected"),
+    [
+        (["a-1.0-py3-none-any.whl"], True),
+        (["a-1.0-py2.py3-none-any.whl", "a-1.0.tar.gz"], True),
+        (["a-1.0-cp313-none-any.whl"], True),
+        (["a-1.0-cp313-abi3-win_amd64.whl"], False),
+        (["a-1.0-py3-none-any.whl", "a-1.0-cp313-cp313-win_amd64.whl"], False),
+        (["a-1.0-py3-none-win_amd64.whl"], False),
+        (["a-1.0.tar.gz"], False),
+        ([], False),
+    ],
+)
+def test_has_only_pure_wheels(  # ruff:ignore[D103]
+    filenames: list[str],
+    expected: bool,  # ruff:ignore[FBT001]
+) -> None:
+    assert has_only_pure_wheels(filenames) is expected

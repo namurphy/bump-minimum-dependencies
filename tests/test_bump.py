@@ -19,6 +19,7 @@ from bump_minimum_dependencies import bump, utils
 from bump_minimum_dependencies.inputs import Inputs
 from bump_minimum_dependencies.logging import logger
 from bump_minimum_dependencies.pypi import PyPIClient
+from bump_minimum_dependencies.wheels import wheel_targets
 
 DEFAULT_TEST_VERBOSITY = "DEBUG"
 
@@ -936,13 +937,26 @@ def test_category_names_normalized(  # ruff:ignore[D103]
 
 
 class FakeClient(PyPIClient):
-    """A client with fixed release files, keyed by version string."""
+    """
+    A client with fixed release files, keyed by version string. Every
+    file of a version is uploaded on its date in ``dates``, or else on
+    2024-01-01.
+    """
 
-    def __init__(self, files: dict[str, list[tuple[str, str | None]]]) -> None:
+    def __init__(
+        self,
+        files: dict[str, list[tuple[str, str | None]]],
+        dates: dict[str, str] | None = None,
+    ) -> None:
         super().__init__()
+        dates = dates or {}
         self.files = {
             Version(version): [
-                utils.ReleaseFile(filename, dt.date(2024, 1, 1), requires_python)
+                utils.ReleaseFile(
+                    filename,
+                    dt.date.fromisoformat(dates.get(version, "2024-01-01")),
+                    requires_python,
+                )
                 for filename, requires_python in version_files
             ]
             for version, version_files in files.items()
@@ -954,7 +968,7 @@ class FakeClient(PyPIClient):
 
     def release_dates(self, name: str) -> dict[Version, dt.date]:  # ruff:ignore[ARG002]
         """Get the release dates."""
-        return {version: dt.date(2024, 1, 1) for version in self.files}
+        return {version: files[0].upload_date for version, files in self.files.items()}
 
 
 def test_bump_single_package_lowest_python() -> None:  # ruff:ignore[D103]
@@ -1016,3 +1030,53 @@ def test_lowest_python(  # ruff:ignore[D103]
     pyproject.write_text(f'[project]\nname = "a"\n{project}\n')
     bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject, **kwargs))
     assert bumper.lowest_python == expected
+
+
+COMPILED_WHEELS = [
+    ("a-1.2-cp313-cp313-manylinux_2_17_x86_64.whl", None),
+    ("a-1.2-cp313-cp313-macosx_11_0_arm64.whl", None),
+    ("a-1.2-cp313-cp313-win_amd64.whl", None),
+]
+
+
+@pytest.mark.parametrize(
+    ("newest_wheels", "require_wheels", "pure", "expected"),
+    [
+        # 1.1 is the oldest minor release in the window, but only 1.2 has
+        # wheels, and it is in the cooldown period.
+        pytest.param([("a-1.2-py3-none-any.whl", None)], True, True, "1.1", id="pure"),
+        pytest.param(COMPILED_WHEELS, True, False, "1.2", id="compiled"),
+        pytest.param(
+            [*COMPILED_WHEELS, ("a-1.2-py3-none-any.whl", None)],
+            True,
+            False,
+            "1.2",
+            id="pure and compiled",
+        ),
+        pytest.param(COMPILED_WHEELS, False, False, "1.1", id="not required"),
+    ],
+)
+def test_require_wheels_skips_pure_python(  # ruff:ignore[D103]
+    freezer,  # ruff:ignore[ANN001]
+    newest_wheels: list[tuple[str, str | None]],
+    require_wheels: bool,  # ruff:ignore[FBT001]
+    pure: bool,  # ruff:ignore[FBT001]
+    expected: str,
+) -> None:
+    freezer.move_to("2026-01-01")
+    client = FakeClient(
+        {
+            "1.0": [("a-1.0.tar.gz", None)],
+            "1.1": [("a-1.1.tar.gz", None)],
+            "1.2": [("a-1.2.tar.gz", None), *newest_wheels],
+        },
+        dates={"1.0": "2023-06-01", "1.1": "2024-02-01", "1.2": "2025-01-01"},
+    )
+    package = bump.BumpSinglePackage(
+        "a",
+        Inputs(require_wheels=require_wheels),
+        client=client,
+        wheel_targets=wheel_targets(">=3.13"),
+    )
+    assert package.is_pure_python is pure
+    assert package.oldest_supported_release() == expected
