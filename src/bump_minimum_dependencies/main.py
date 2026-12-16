@@ -138,7 +138,8 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     is_flag=True,
     help=(
         "Only consider releases with wheels for the lowest Python version "
-        "allowed by project.requires-python, on each --wheel-platform. Packages "
+        "allowed by project.requires-python, on each --wheel-platform, so that "
+        "the minimum versions install without being built from source. Packages "
         "that never published such wheels are bumped without checking for them."
     ),
 )
