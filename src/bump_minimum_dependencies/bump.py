@@ -776,15 +776,25 @@ def combine_requirements(
 ) -> str:
     """
     Combine two version specifiers, falling back to `original` if the
-    two specifiers are mutually incompatible.
+    two specifiers are mutually incompatible, or if `original` allows
+    no version that `new` excludes, so that a requirement is not
+    rewritten into an equivalent form.
+
+    Examples
+    --------
+    >>> from packaging.specifiers import SpecifierSet
+    >>> combine_requirements(SpecifierSet(">=1.20,<3"), ">=1.26")
+    '>=1.26,<3'
+    >>> combine_requirements(SpecifierSet(">=13.0.0,<13.1.0"), ">=11.1")
+    '<13.1.0,>=13.0.0'
     """
     parsed_original = parse_version_specifier(str(original))
     parsed_new = parse_version_specifier(str(new))
 
-    if parsed_new == parsed_original:
+    combined = parsed_original & parsed_new
+    if combined == parsed_original:
         return str(original)
 
-    combined = parsed_original & parsed_new
     new_specifier = str(original) if combined.is_empty() else str(combined)
 
     if "||" in new_specifier:

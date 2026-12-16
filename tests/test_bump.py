@@ -719,13 +719,22 @@ def test_free_threaded_needs_free_threaded_python(tmp_path: Path) -> None:  # ru
         pytest.param("==2.*", ">=2.1", "~=2.1", id="prefix match"),
         pytest.param("==1.*", ">=2", "==1.*", id="prefix match excludes"),
         pytest.param("==0.2.2", ">=0.3", "==0.2.2", id="pin excludes"),
-        pytest.param("==1.1.0", ">=1", "==1.1", id="pin includes"),
+        pytest.param("==1.1.0", ">=1", "==1.1.0", id="pin includes"),
         pytest.param("!=0.19,<2", ">=0.20.1", ">=0.20.1,<2", id="drop old exclusion"),
         pytest.param(
             "!=2024.3", ">=2024.1", ">=2024.1,!=2024.3", id="keep new exclusion"
         ),
         pytest.param("!=1.2.*", ">=1.3", ">=1.3", id="drop old prefix exclusion"),
         pytest.param("!=1.2.*", ">=1", ">=1,!=1.2.*", id="keep prefix exclusion"),
+        pytest.param(
+            ">=13.0.0,<13.1.0", ">=11.1", "<13.1.0,>=13.0.0", id="equivalent kept"
+        ),
+        pytest.param(
+            ">=7.2.3,!=8.0.0,!=8.0.1",
+            ">=7",
+            "!=8.0.0,!=8.0.1,>=7.2.3",
+            id="exclusions kept when original already newer",
+        ),
     ],
 )
 def test_combine_requirements(original: str, new: str, expected: str) -> None:  # ruff:ignore[D103]
@@ -736,7 +745,7 @@ def test_combine_requirements(original: str, new: str, expected: str) -> None:  
 def test_combine_requirements_multiple_exclusions() -> None:
     """Test that dep_logic's ``||`` output for several ``!=`` is rejected."""
     with pytest.raises(bump.BrokenSpecifierError):
-        bump.combine_requirements(SpecifierSet(">=0.4.2,!=0.4.3,!=0.4.4"), ">=0.4")
+        bump.combine_requirements(SpecifierSet(">=0.4,!=0.4.3,!=0.4.4"), ">=0.4.2")
 
 
 @pytest.mark.parametrize(
