@@ -48,6 +48,28 @@ def test_cli_end_to_end(
     assert "Updates" in result.stderr
 
 
+def test_cli_no_updates(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    """Test that the CLI says so when no requirement needs updating."""
+    freezer.move_to("2026-01-01")
+    pyproject = tmp_path / "pyproject.toml"
+    shutil.copy(BASIC_DATA / "pyproject.expected.toml", pyproject)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(
+        main, ["--drop-months=24", "--cooldown-months=21", "--dry-run"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == (
+        "No requirements need updating (categories checked: project, "
+        "group group, extra group).\n"
+    )
+
+
 def test_cli_undefined_group() -> None:
     """Test that the CLI reports an undefined dependency group."""
     pyproject = Path(__file__).parent / "data" / "simple_pyproject" / "pyproject.toml"

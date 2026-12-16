@@ -299,6 +299,17 @@ def main(  # ruff:ignore[PLR0913]
 
     if report.planned:
         Console(stderr=True).print(report.table())
+    else:
+        labels = ", ".join(
+            category.label
+            for category in bump_minimum_dependencies.categories_to_update
+        )
+        click.echo(
+            f"No requirements need updating (categories checked: {labels})."
+            if labels
+            else "No categories to update.",
+            err=True,
+        )
 
     if not report.succeeded:
         ctx.exit(1)
