@@ -348,6 +348,16 @@ COOLDOWN_DATE = dt.date(2025, 1, 1)
             "1.0",
             id="release on cooldown date is in cooldown",
         ),
+        pytest.param(
+            {
+                "4.9.0": "2023-01-01",
+                "4.10.0.82": "2024-06-01",
+                "4.10.0.84": "2024-07-01",
+                "4.11.0.86": "2024-08-01",
+            },
+            "4.10.0.82",
+            id="first release of a minor series has four parts",
+        ),
     ],
 )
 def test_select_minimum_version(releases: dict[str, str], expected: str) -> None:  # ruff:ignore[D103]

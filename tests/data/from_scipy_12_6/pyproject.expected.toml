@@ -188,8 +188,8 @@ typecheck = [
     # typing deps
     "typing-extensions>=4.15",
     # stub deps
-    "types-cffi>=1.16",
-    "types-psutil>=5.9",
+    "types-cffi>=1.17.0.20250319",
+    "types-psutil>=7.1.1.20251122",
     "types-pyyaml>=6",
     # import deps
     "array-api-strict>=2.4",

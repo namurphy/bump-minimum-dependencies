@@ -131,7 +131,7 @@ test_all = [
     "numpy-quaddtype>=0.2.2",
 ]
 typing = [
-    "pandas-stubs>=2.0.2",
+    "pandas-stubs>=3.0.0.260204",
     "scipy-stubs>=1.17",
     "narwhals>=2.2", # keep in sync with dependency-groups.dataframe
 ]

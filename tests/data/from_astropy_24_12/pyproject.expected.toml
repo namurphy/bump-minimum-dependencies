@@ -131,9 +131,9 @@ test_all = [
     "numpy-quaddtype>=0.2.2",
 ]
 typing = [
-    "pandas-stubs>=2.0.2",
+    "pandas-stubs>=2.3.0.250703",
     "scipy-stubs>=1.14.1.6",
-    "narwhals>=1.42.0" # keep in sync with dependency-groups.dataframe
+    "narwhals>=1.42.0", # keep in sync with dependency-groups.dataframe
 ]
 docs = [
     "astropy[recommended]",  # installs the [recommended] dependencies

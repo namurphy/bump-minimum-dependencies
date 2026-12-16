@@ -113,9 +113,17 @@ def _minor_releases(
     >>> versions = [Version(v) for v in ["1.0.1", "1.0.2", "1.1.0", "1.1.3"]]
     >>> _minor_releases(versions)
     [<Version('1.0.1')>, <Version('1.1.0')>]
+
+    A version with more than three parts can be the first release of
+    its minor series.
+
+    >>> versions = [Version(v) for v in ["4.10.0.82", "4.10.0.84", "4.11.0.86"]]
+    >>> _minor_releases(versions)
+    [<Version('4.10.0.82')>, <Version('4.11.0.86')>]
     """
     released_versions = sorted(versions)
     epoch_major_minor_to_micros: dict[tuple[int, int, int], set[int]] = {}
+    first_releases: dict[tuple[int, int, int], Version] = {}
 
     for version in released_versions:
         key = (version.epoch, version.major, version.minor)
@@ -124,6 +132,7 @@ def _minor_releases(
                 logger.info(f"{prefix} Skipping post release: {version!s}")
                 continue
             epoch_major_minor_to_micros[key] = {version.micro}
+            first_releases[key] = version
         else:
             epoch_major_minor_to_micros[key].add(version.micro)
 
@@ -133,10 +142,14 @@ def _minor_releases(
         if version in released_versions:
             result.append(version)
         else:
+            # Versions with more than three parts, like 4.11.0.86, have
+            # no release with just the first three.
+            first_release = first_releases[(epoch, major, minor)]
             logger.debug(
-                f"{prefix} Reconstructed version {version} not found "
-                f"in released versions. Skipping.",
+                f"{prefix} Reconstructed version {version} not found in "
+                f"released versions, so using {first_release}.",
             )
+            result.append(first_release)
 
     return sorted(result)
 
