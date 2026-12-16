@@ -102,7 +102,6 @@ def case(
             cooldown_months=21,
             bump_markers=True,
         ),
-        case("uv_sources_24_21", "2026-01-01", drop_months=24, cooldown_months=21),
         case("basic_24_21", "2026-01-01", drop_months=24, cooldown_months=21),
         case(
             "no_project_table_24_21",
@@ -112,64 +111,6 @@ def case(
             only_group=["group"],
         ),
         case(
-            "only_group_24_21",
-            "2026-01-01",
-            drop_months=24,
-            cooldown_months=21,
-            only_group=["numpy"],
-        ),
-        case(
-            "two_groups_24_21",
-            "2026-01-01",
-            drop_months=24,
-            cooldown_months=21,
-            only_group=["astropy", "numpy"],
-        ),
-        case(
-            "only_extra_24_21",
-            "2026-01-01",
-            drop_months=24,
-            cooldown_months=21,
-            only_extra=["numpy"],
-        ),
-        case(
-            "two_extras_24_21",
-            "2026-01-01",
-            drop_months=24,
-            cooldown_months=21,
-            only_extra=["astropy", "numpy"],
-        ),
-        case(
-            "no_extras_24_21",
-            "2026-01-01",
-            drop_months=24,
-            cooldown_months=21,
-            no_extras=True,
-        ),
-        case(
-            "no_groups_24_12",
-            "2026-01-01",
-            drop_months=24,
-            cooldown_months=12,
-            no_groups=True,
-        ),
-        case(
-            "skip_two_groups_12_6",
-            "2026-08-18",
-            drop_months=12,
-            cooldown_months=6,
-            no_extras=True,
-            skip_group=["skip-this", "skip-this-too"],
-        ),
-        case(
-            "skip_two_extras_12_6",
-            "2026-08-18",
-            drop_months=12,
-            cooldown_months=6,
-            no_groups=True,
-            skip_extra=["skip-this", "skip-this-too"],
-        ),
-        case(
             "no_unnecessary_normalization_24_12",
             "2026-01-01",
             drop_months=24,
@@ -177,15 +118,6 @@ def case(
             no_groups=True,
         ),
         case("bump_certifi_12_6", "2026-08-17", drop_months=12, cooldown_months=6),
-        case(
-            "only_package_0_0",
-            "2026-08-17",
-            drop_months=0,
-            cooldown_months=0,
-            only_group=["update"],
-            only_extra=["update"],
-            only_package=["numpy"],
-        ),
         case("from_astropy_12_6", "2026-08-17", drop_months=12, cooldown_months=6),
         case("from_astropy_24_12", "2026-08-18", drop_months=24, cooldown_months=12),
         case(
@@ -960,6 +892,232 @@ def test_categories_to_update() -> None:
         bump.Category("group", "group"),
         bump.Category("extra", "optional"),
     ]
+
+
+CATEGORIES_PYPROJECT = """\
+[project]
+name = "example"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["plasmapy"]
+optional-dependencies.astropy = ["astropy"]
+optional-dependencies.numpy = ["numpy>=1.22.4"]
+optional-dependencies.sunpy = ["sunpy>=1"]
+
+[dependency-groups]
+astropy = ["astropy"]
+numpy = ["numpy>=1.22.4"]
+sunpy = ["sunpy>=1"]
+"""
+
+SKIP_TWO_GROUPS_PYPROJECT = """\
+[project]
+name = "example"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+skip-this = ["numpy>1.20"]
+skip-this-too = ["numpy>1.21"]
+update-this = ["numpy>=1.22"]
+"""
+
+SKIP_TWO_EXTRAS_PYPROJECT = """\
+[project]
+name = "example"
+version = "0.1.0"
+requires-python = ">=3.13"
+optional-dependencies.skip-this = ["numpy>=1.21"]
+optional-dependencies.skip-this-too = ["numpy>=1.22"]
+optional-dependencies.update-this = ["numpy>=1.20"]
+"""
+
+NO_GROUPS_PYPROJECT = """\
+[project]
+name = "example"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = []
+optional-dependencies.typing = ["mypy>0.1"]
+optional-dependencies.doc = ["sphinx>=1,<9"]
+optional-dependencies.test = ["pytest!=9.1.1"]
+
+[dependency-groups]
+lint = ["mypy>0.1"]
+"""
+
+ONLY_PACKAGE_PYPROJECT = """\
+[project]
+name = "example"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["numpy>=1.21", "plasmapy>=0.3.1"]
+optional-dependencies.skip = ["numpy>1.21", "plasmapy>=0.3.1"]
+optional-dependencies.update = ["numpy>1.21", "plasmapy>=0.3.1"]
+
+[dependency-groups]
+skip = ["numpy>1.21", "plasmapy>=0.3.1"]
+update = ["numpy>1.21", "plasmapy>=0.3.1"]
+"""
+
+UV_SOURCES_PYPROJECT = """\
+[project]
+name = "example"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["numpy>=1.22.4", "plasmapy>=0.3.1", "requests>=2.19.1"]
+
+[dependency-groups]
+group = ["astropy", "numpy>=1.22.4", "plasmapy>=0.3.1"]
+
+[[tool.uv.index]]
+name = "custom"
+url = "https://example.com/simple"
+explicit = true
+
+[tool.uv.sources]
+numpy = { git = "https://github.com/numpy/numpy" }
+AstroPy = { index = "custom" }
+"""
+
+
+@pytest.mark.parametrize(
+    ("pyproject", "date", "kwargs", "expected"),
+    [
+        pytest.param(
+            CATEGORIES_PYPROJECT,
+            "2026-01-01",
+            {"drop_months": 24, "cooldown_months": 21, "only_group": ["numpy"]},
+            {("group numpy", "numpy>=1.26")},
+            id="only group",
+        ),
+        pytest.param(
+            CATEGORIES_PYPROJECT,
+            "2026-01-01",
+            {
+                "drop_months": 24,
+                "cooldown_months": 21,
+                "only_group": ["astropy", "numpy"],
+            },
+            {("group astropy", "astropy>=6"), ("group numpy", "numpy>=1.26")},
+            id="two groups",
+        ),
+        pytest.param(
+            CATEGORIES_PYPROJECT,
+            "2026-01-01",
+            {"drop_months": 24, "cooldown_months": 21, "only_extra": ["numpy"]},
+            {("extra numpy", "numpy>=1.26")},
+            id="only extra",
+        ),
+        pytest.param(
+            CATEGORIES_PYPROJECT,
+            "2026-01-01",
+            {
+                "drop_months": 24,
+                "cooldown_months": 21,
+                "only_extra": ["astropy", "numpy"],
+            },
+            {("extra astropy", "astropy>=6"), ("extra numpy", "numpy>=1.26")},
+            id="two extras",
+        ),
+        pytest.param(
+            CATEGORIES_PYPROJECT,
+            "2026-01-01",
+            {"drop_months": 24, "cooldown_months": 21, "no_extras": True},
+            {
+                ("project", "plasmapy>=2024.2"),
+                ("group astropy", "astropy>=6"),
+                ("group numpy", "numpy>=1.26"),
+                ("group sunpy", "sunpy>=5.1"),
+            },
+            id="no extras",
+        ),
+        pytest.param(
+            NO_GROUPS_PYPROJECT,
+            "2026-01-01",
+            {"drop_months": 24, "cooldown_months": 12, "no_groups": True},
+            {
+                ("extra typing", "mypy>=1.9"),
+                ("extra doc", "sphinx>=7.3,<9"),
+                ("extra test", "pytest>=8,!=9.1.1"),
+            },
+            id="no groups",
+        ),
+        pytest.param(
+            SKIP_TWO_GROUPS_PYPROJECT,
+            "2026-08-18",
+            {
+                "drop_months": 12,
+                "cooldown_months": 6,
+                "no_extras": True,
+                "skip_group": ["skip-this", "skip-this-too"],
+            },
+            {("group update-this", "numpy>=2.4.1")},
+            id="skip two groups",
+        ),
+        pytest.param(
+            SKIP_TWO_EXTRAS_PYPROJECT,
+            "2026-08-18",
+            {
+                "drop_months": 12,
+                "cooldown_months": 6,
+                "no_groups": True,
+                "skip_extra": ["skip-this", "skip-this-too"],
+            },
+            {("extra update-this", "numpy>=2.4.1")},
+            id="skip two extras",
+        ),
+        pytest.param(
+            ONLY_PACKAGE_PYPROJECT,
+            "2026-08-17",
+            {
+                "drop_months": 0,
+                "cooldown_months": 0,
+                "only_group": ["update"],
+                "only_extra": ["update"],
+                "only_package": ["numpy"],
+            },
+            {("group update", "numpy>=2.5"), ("extra update", "numpy>=2.5")},
+            id="only package",
+        ),
+        pytest.param(
+            UV_SOURCES_PYPROJECT,
+            "2026-01-01",
+            {"drop_months": 24, "cooldown_months": 21},
+            {
+                ("project", "plasmapy>=2024.2"),
+                ("project", "requests>=2.31"),
+                ("group group", "plasmapy>=2024.2"),
+            },
+            id="uv sources",
+        ),
+    ],
+)
+def test_planned_updates(  # ruff:ignore[PLR0913]
+    tmp_path: Path,
+    freezer,  # ruff:ignore[ANN001]
+    pyproject: str,
+    date: str,
+    kwargs: dict[str, typing.Any],
+    expected: set[tuple[str, str]],
+) -> None:
+    """
+    Test which requirements are planned to be updated, and to what, when
+    categories or packages are selected or skipped.
+    """
+    freezer.move_to(date)
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text(pyproject)
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(pyproject_file=pyproject_file, **kwargs)
+    )
+
+    plan = bumper.plan()
+
+    assert pyproject_file.read_text() == pyproject
+    assert len(plan) == len(expected)
+    assert {(p.category.label, p.new_requirement) for p in plan} == expected
 
 
 NAMES_PYPROJECT = """\

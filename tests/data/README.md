@@ -1,5 +1,7 @@
 ## Adding test cases
 
+These cases check the whole `pyproject.toml` after uv has changed it. To check only which requirements are updated, and to what, such as for an option that selects or skips categories, add a case to `test_planned_updates` in `tests/test_bump.py` instead.
+
 To add a test `pyproject.toml` called `test_case_name`, start from the top-level directory of the git repository and run:
 
 ```shell
