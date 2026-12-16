@@ -27,7 +27,7 @@ To skip nox for quick iteration: `uv run pytest tests/test_bump.py -k plasmapy`.
 
 ## Architecture
 
-- `main.py` defines the click command. It turns CLI options into an `Inputs` object and calls `BumpMinimumDependencies(inputs).run()`. The README's Usage section is a copy of `--help` output, so update it when options change.
+- `main.py` defines the click command. It turns CLI options into an `Inputs` object and calls `BumpMinimumDependencies(inputs).run()`. The README's Usage section is a copy of `--help` output, so update it when options change. The summary table that `main()` prints has a "Wheels" column when `project.requires-python` is set: `BumpMinimumDependencies._missing_wheels()` records in `PlannedBump.missing_wheels` which wheel platforms the lowest release allowed by each new requirement has no wheels for, whether or not wheels are required.
 - `inputs.py` (`Inputs`) holds the normalized options and computes `today`, `drop_date`, and `cooldown_date` (in UTC) from `--drop-months` and `--cooldown-months`. The `--only-*` options imply skipping the other categories, and that logic lives here.
 - `pypi.py` (`PyPIClient`) fetches release metadata from the PyPI Simple JSON API (`https://pypi.org/simple/<normalized-name>/`, with yanked releases and prereleases excluded) through one `requests.Session`, and caches the files of each release (`utils.ReleaseFile`: filename, upload date, Requires-Python) by normalized name; `release_dates()` is derived from them. `BumpMinimumDependencies` shares one client, so each package is fetched once per run.
 - `pyproject.py` (`PyProject`) is a read-only view of the TOML file that parses `project.dependencies`, `optional-dependencies`, and `dependency-groups` into `packaging` `Requirement` sets.

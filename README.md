@@ -173,6 +173,8 @@ bump-minimum-dependencies --wheels=require
 
 - Requirements that cannot be updated will be skipped.
 
+- When `project.requires-python` is set, the summary table printed after a run has a "Wheels" column. It says whether each new minimum version has wheels for the lowest Python version allowed by `project.requires-python` on Linux (x86-64), macOS (Apple silicon), and Windows (x86-64), or on the platforms given by `--wheel-platform`, and if not, which platforms it has none for. This is for information only, and doesn't change which versions are chosen.
+
 ## Limitations and caveats
 
 - This tool does not guarantee that an environment can be created that includes the minimum allowed versions of all direct dependencies, but this can be tested with `uv lock --resolution=lowest-direct --dry-run`.

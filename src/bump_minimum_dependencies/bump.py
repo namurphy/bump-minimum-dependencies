@@ -918,6 +918,12 @@ class PlannedBump:
     category : `Category`, optional
         Where the requirement is. Defaults to project dependencies.
 
+    missing_wheels : tuple of str, optional
+        The platforms that the lowest release allowed by
+        ``new_requirement`` has no wheels for, or `None` if wheels were
+        not checked. An empty tuple means it has wheels for every
+        platform checked.
+
     Examples
     --------
     >>> planned = PlannedBump(
@@ -930,6 +936,7 @@ class PlannedBump:
     original: Requirement
     new_requirement: str
     category: Category = Category()
+    missing_wheels: tuple[str, ...] | None = None
 
     @property
     def uv_command(self) -> list[str]:
@@ -966,11 +973,18 @@ class BumpReport:
         -------
         `rich.table.Table`
             One row per planned update, with its old and new version
-            specifiers and whether it was made.
+            specifiers and whether it was made. When wheels were checked
+            for any update, a "Wheels" column says whether the new
+            minimum version has wheels, or which platforms it lacks
+            them for.
         """
         title = "Planned updates (dry run)" if self.dry_run else "Updates"
         table = Table(title=title)
-        for column in ("Category", "Package", "Old", "New", "Status"):
+        show_wheels = any(p.missing_wheels is not None for p in self.planned)
+        columns = ["Category", "Package", "Old", "New"]
+        if show_wheels:
+            columns.append("Wheels")
+        for column in (*columns, "Status"):
             table.add_column(column)
 
         for planned in self.planned:
@@ -980,14 +994,34 @@ class BumpReport:
                 status = "[red]failed[/red]"
             else:
                 status = "[green]updated[/green]"
-            table.add_row(
+            cells = [
                 planned.category.label,
                 planned.original.name,
                 escape(str(planned.original.specifier) or "any"),
                 escape(str(Requirement(planned.new_requirement).specifier)),
-                status,
-            )
+            ]
+            if show_wheels:
+                cells.append(_wheels_cell(planned.missing_wheels))
+            table.add_row(*cells, status)
         return table
+
+
+def _wheels_cell(missing_wheels: tuple[str, ...] | None) -> str:
+    """
+    Describe the wheels of a new minimum version for the summary table.
+
+    Examples
+    --------
+    >>> _wheels_cell(())
+    'yes'
+    >>> _wheels_cell(("linux-x86_64", "macos-arm64"))
+    '[yellow]none for linux-x86_64, macos-arm64[/yellow]'
+    """
+    if missing_wheels is None:
+        return ""
+    if not missing_wheels:
+        return "yes"
+    return f"[yellow]none for {', '.join(missing_wheels)}[/yellow]"
 
 
 class BumpMinimumDependencies:
@@ -1371,10 +1405,47 @@ class BumpMinimumDependencies:
                     original=requirement,
                     new_requirement=new_requirement,
                     category=category,
+                    missing_wheels=self._missing_wheels(new_requirement),
                 )
             )
 
         return planned
+
+    @functools.cached_property
+    def _report_wheel_targets(self) -> list[WheelTarget] | None:
+        """
+        The targets to report wheels for in the summary table: the lowest
+        Python allowed by ``project.requires-python`` on each wheel
+        platform, or `None` if it is missing or cannot be used.
+        """
+        try:
+            requires_python = self.pyproject.requires_python
+            if requires_python is None:
+                return None
+            return wheel_targets(requires_python, self.inputs.wheel_platforms)
+        except ValueError:
+            return None
+
+    def _missing_wheels(self, new_requirement: str) -> tuple[str, ...] | None:
+        """
+        Get the platforms that the lowest release allowed by a new
+        requirement has no wheels for, or `None` if this is not known.
+        """
+        targets = self._report_wheel_targets
+        if targets is None:
+            return None
+        requirement = Requirement(new_requirement)
+        try:
+            files = self.client.release_files(requirement.name)
+        except (requests.RequestException, ValueError):
+            return None
+        allowed = sorted(v for v in files if requirement.specifier.contains(v))
+        if not allowed:
+            return None
+        return tuple(
+            target.platform
+            for target in missing_wheel_targets(files[allowed[0]], targets)
+        )
 
     def get_new_requirements(
         self,

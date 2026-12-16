@@ -1,0 +1,84 @@
+"""Test the Wheels column of the summary table."""
+
+from pathlib import Path
+
+import pytest
+from _pytest.monkeypatch import MonkeyPatch
+from packaging.requirements import Requirement
+from rich.console import Console
+
+from bump_minimum_dependencies import bump
+from bump_minimum_dependencies.inputs import Inputs
+
+PYPROJECT = """\
+[project]
+name = "a"
+{requires_python}
+dependencies = ["numpy>=1.22.4"]
+"""
+
+
+def _table_text(report: bump.BumpReport) -> str:
+    console = Console(width=200, record=True)
+    console.print(report.table())
+    return console.export_text()
+
+
+@pytest.mark.parametrize(
+    ("date", "expected"),
+    [
+        # The new minimum is numpy 2.0, which has no wheels for Python 3.13.
+        pytest.param(
+            "2026-06-15",
+            ("linux-x86_64", "macos-arm64", "windows-amd64"),
+            id="no wheels",
+        ),
+        # The new minimum is numpy 2.2, which has them.
+        pytest.param("2026-12-15", (), id="wheels"),
+    ],
+)
+def test_plan_reports_missing_wheels(  # ruff:ignore[D103]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    date: str,
+    expected: tuple[str, ...],
+) -> None:
+    freezer.move_to(date)
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(PYPROJECT.format(requires_python='requires-python = ">=3.13"'))
+    monkeypatch.chdir(tmp_path)
+    plan = bump.BumpMinimumDependencies(Inputs()).plan()
+    assert [planned.missing_wheels for planned in plan] == [expected]
+
+
+def test_plan_without_requires_python(  # ruff:ignore[D103]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    freezer.move_to("2026-06-15")
+    (tmp_path / "pyproject.toml").write_text(PYPROJECT.format(requires_python=""))
+    monkeypatch.chdir(tmp_path)
+    plan = bump.BumpMinimumDependencies(Inputs()).plan()
+    assert [planned.missing_wheels for planned in plan] == [None]
+    assert "Wheels" not in _table_text(bump.BumpReport(tuple(plan), dry_run=True))
+
+
+def test_table_wheels_column() -> None:  # ruff:ignore[D103]
+    report = bump.BumpReport(
+        (
+            bump.PlannedBump(
+                Requirement("numpy>=1.22"), "numpy>=2", missing_wheels=("macos-arm64",)
+            ),
+            bump.PlannedBump(
+                Requirement("scipy>=1.10"), "scipy>=1.14", missing_wheels=()
+            ),
+            bump.PlannedBump(Requirement("rich>=13"), "rich>=14"),
+        ),
+        dry_run=True,
+    )
+    lines = _table_text(report).splitlines()
+    assert any("Wheels" in line for line in lines)
+    assert any("numpy" in line and "none for macos-arm64" in line for line in lines)
+    assert any("scipy" in line and "yes" in line for line in lines)

@@ -810,12 +810,20 @@ def test_plan(basic_bumper: bump.BumpMinimumDependencies) -> None:
         == (BASIC_DATA / "pyproject.toml").read_text()
     )
     assert len(plan) == 10  # ruff:ignore[PLR2004]
+    # numpy 1.26.0 has no wheels for Python 3.13, the project's lowest.
+    no_wheels = ("linux-x86_64", "macos-arm64", "windows-amd64")
     assert plan[-2:] == [
         bump.PlannedBump(
-            Requirement("numpy>=1.22.4"), "numpy>=1.26", bump.Category("group", "group")
+            Requirement("numpy>=1.22.4"),
+            "numpy>=1.26",
+            bump.Category("group", "group"),
+            missing_wheels=no_wheels,
         ),
         bump.PlannedBump(
-            Requirement("numpy>=1.22.4"), "numpy>=1.26", bump.Category("extra", "group")
+            Requirement("numpy>=1.22.4"),
+            "numpy>=1.26",
+            bump.Category("extra", "group"),
+            missing_wheels=no_wheels,
         ),
     ]
     assert {planned.category.label for planned in plan} == {
