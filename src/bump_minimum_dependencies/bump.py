@@ -965,6 +965,11 @@ class BumpMinimumDependencies:
         except requests.exceptions.JSONDecodeError:
             msg = f"{prefix} Cannot decode JSON metadata from PyPI. Skipping."
             logger.warning(msg)
+        except requests.RequestException as exc:
+            # Connection errors and timeouts, for example when offline. Their
+            # messages and tracebacks are long and the same for every package.
+            msg = f"{prefix} Cannot reach PyPI ({type(exc).__name__}). Skipping."
+            logger.warning(msg)
         except BrokenSpecifierError:
             # See https://github.com/pdm-project/dep-logic/issues/20
             msg = (

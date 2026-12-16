@@ -1,12 +1,14 @@
 """Test bump.py."""
 
 import datetime as dt
+import logging
 import shutil
 import subprocess
 import typing
 from pathlib import Path
 
 import pytest
+import requests
 from _pytest.monkeypatch import MonkeyPatch
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
@@ -15,6 +17,7 @@ from rich.console import Console
 
 from bump_minimum_dependencies import bump
 from bump_minimum_dependencies.inputs import Inputs
+from bump_minimum_dependencies.logging import logger
 
 DEFAULT_TEST_VERBOSITY = "DEBUG"
 
@@ -350,6 +353,35 @@ def test_project_name_normalized(tmp_path: Path) -> None:
     assert bumper.project_dependencies_to_update == set()
     requirements = bumper.pyproject.dependency_groups["test"]
     assert bumper.get_new_requirements(requirements, bumper.inputs) == []
+
+
+@pytest.mark.parametrize(
+    "exception", [requests.ConnectionError, requests.Timeout, requests.TooManyRedirects]
+)
+def test_network_error_skips_package(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    exception: type[requests.RequestException],
+) -> None:
+    """Test that a network error is logged as one warning, without a traceback."""
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "example"\ndependencies = ["numpy>=1"]\n')
+    bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject))
+
+    def get(self: requests.Session, url: str, **kwargs: typing.Any) -> None:  # ruff:ignore[ANN401,ARG001]
+        raise exception(url)
+
+    monkeypatch.setattr(requests.Session, "get", get)
+
+    with caplog.at_level(logging.DEBUG, logger=logger.name):
+        assert bumper.plan() == []
+
+    problems = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert [r.getMessage() for r in problems] == [
+        f"[numpy] Cannot reach PyPI ({exception.__name__}). Skipping."
+    ]
+    assert problems[0].exc_info is None
 
 
 DROP_DATE = dt.date(2024, 1, 1)
