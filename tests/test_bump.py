@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 import requests
+from _pytest.mark import ParameterSet
 from _pytest.monkeypatch import MonkeyPatch
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
@@ -60,255 +61,184 @@ def get_errmsg_from_file_comparison(  # ruff:ignore[D103]
     )
 
 
+def case(
+    subdir: str,
+    date: str,
+    note: str | None = None,
+    **kwargs: typing.Any,  # ruff:ignore[ANN401]
+) -> ParameterSet:
+    """
+    Make a case for `test_bumping_minimum_requirements`.
+
+    Parameters
+    ----------
+    subdir : str
+        The subdirectory of ``tests/data/`` that holds ``pyproject.toml``
+        and ``pyproject.expected.toml``, which is also the test ID.
+    date : str
+        The date to freeze time at.
+    note : str, optional
+        Why the case gives its result, shown when the test fails.
+    **kwargs
+        Keyword arguments for `~bump_minimum_dependencies.inputs.Inputs`.
+        ``verbosity`` defaults to ``DEFAULT_TEST_VERBOSITY``.
+
+    Returns
+    -------
+    ParameterSet
+        The case, with ``subdir`` as its ID.
+    """
+    kwargs.setdefault("verbosity", DEFAULT_TEST_VERBOSITY)
+    return pytest.param(subdir, date, kwargs, note, id=subdir)
+
+
 @pytest.mark.parametrize(
-    ("subdir", "date", "kwargs"),
+    ("subdir", "date", "kwargs", "note"),
     [
-        (
+        case(
             "bump_markers_24_21",
             "2026-01-01",
-            {
-                "drop_months": 24,
-                "cooldown_months": 21,
-                "bump_markers": True,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=24,
+            cooldown_months=21,
+            bump_markers=True,
         ),
-        (
-            "uv_sources_24_21",
-            "2026-01-01",
-            {
-                "drop_months": 24,
-                "cooldown_months": 21,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
-        ),
-        (
-            "basic_24_21",
-            "2026-01-01",
-            {
-                "drop_months": 24,
-                "cooldown_months": 21,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
-        ),
-        (
+        case("uv_sources_24_21", "2026-01-01", drop_months=24, cooldown_months=21),
+        case("basic_24_21", "2026-01-01", drop_months=24, cooldown_months=21),
+        case(
             "no_project_table_24_21",
             "2026-08-18",
-            {
-                "drop_months": 24,
-                "cooldown_months": 21,
-                "only_group": ["group"],
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=24,
+            cooldown_months=21,
+            only_group=["group"],
         ),
-        (
+        case(
             "only_group_24_21",
             "2026-01-01",
-            {
-                "drop_months": 24,
-                "cooldown_months": 21,
-                "only_group": ["numpy"],
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=24,
+            cooldown_months=21,
+            only_group=["numpy"],
         ),
-        (
+        case(
             "two_groups_24_21",
             "2026-01-01",
-            {
-                "drop_months": 24,
-                "cooldown_months": 21,
-                "only_group": ["astropy", "numpy"],
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=24,
+            cooldown_months=21,
+            only_group=["astropy", "numpy"],
         ),
-        (
+        case(
             "only_extra_24_21",
             "2026-01-01",
-            {
-                "drop_months": 24,
-                "cooldown_months": 21,
-                "only_extra": ["numpy"],
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=24,
+            cooldown_months=21,
+            only_extra=["numpy"],
         ),
-        (
+        case(
             "two_extras_24_21",
             "2026-01-01",
-            {
-                "drop_months": 24,
-                "cooldown_months": 21,
-                "only_extra": ["astropy", "numpy"],
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=24,
+            cooldown_months=21,
+            only_extra=["astropy", "numpy"],
         ),
-        (
+        case(
             "no_extras_24_21",
             "2026-01-01",
-            {
-                "drop_months": 24,
-                "cooldown_months": 21,
-                "no_extras": True,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=24,
+            cooldown_months=21,
+            no_extras=True,
         ),
-        (
+        case(
             "no_groups_24_12",
             "2026-01-01",
-            {
-                "no_groups": True,
-                "drop_months": 24,
-                "cooldown_months": 12,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=24,
+            cooldown_months=12,
+            no_groups=True,
         ),
-        (
+        case(
             "skip_two_groups_12_6",
             "2026-08-18",
-            {
-                "drop_months": 12,
-                "cooldown_months": 6,
-                "no_extras": True,
-                "skip_group": ["skip-this", "skip-this-too"],
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=12,
+            cooldown_months=6,
+            no_extras=True,
+            skip_group=["skip-this", "skip-this-too"],
         ),
-        (
+        case(
             "skip_two_extras_12_6",
             "2026-08-18",
-            {
-                "drop_months": 12,
-                "cooldown_months": 6,
-                "no_groups": True,
-                "skip_extra": ["skip-this", "skip-this-too"],
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=12,
+            cooldown_months=6,
+            no_groups=True,
+            skip_extra=["skip-this", "skip-this-too"],
         ),
-        (
+        case(
             "no_unnecessary_normalization_24_12",
             "2026-01-01",
-            {
-                "no_groups": True,
-                "drop_months": 24,
-                "cooldown_months": 12,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=24,
+            cooldown_months=12,
+            no_groups=True,
         ),
-        (
-            "bump_certifi_12_6",
-            "2026-08-17",
-            {
-                "drop_months": 12,
-                "cooldown_months": 6,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
-        ),
-        (
+        case("bump_certifi_12_6", "2026-08-17", drop_months=12, cooldown_months=6),
+        case(
             "only_package_0_0",
             "2026-08-17",
-            {
-                "drop_months": 0,
-                "cooldown_months": 0,
-                "only_group": ["update"],
-                "only_extra": ["update"],
-                "only_package": ["numpy"],
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=0,
+            cooldown_months=0,
+            only_group=["update"],
+            only_extra=["update"],
+            only_package=["numpy"],
         ),
-        (
-            "from_astropy_12_6",
-            "2026-08-17",
-            {
-                "drop_months": 12,
-                "cooldown_months": 6,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+        case("from_astropy_12_6", "2026-08-17", drop_months=12, cooldown_months=6),
+        case("from_astropy_24_12", "2026-08-18", drop_months=24, cooldown_months=12),
+        case(
+            "from_astropy_360_360", "2026-08-18", drop_months=360, cooldown_months=360
         ),
-        (
-            "from_astropy_24_12",
-            "2026-08-18",
-            {
-                "drop_months": 24,
-                "cooldown_months": 12,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
-        ),
-        (
-            "from_astropy_360_360",
-            "2026-08-18",
-            {
-                "drop_months": 360,
-                "cooldown_months": 360,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
-        ),
-        (
-            "from_scipy_12_6",
-            "2026-08-18",
-            {
-                "drop_months": 12,
-                "cooldown_months": 6,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
-        ),
-        (
-            "from_pydantic_12_0",
-            "2026-08-18",
-            {
-                "drop_months": 12,
-                "cooldown_months": 0,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
-        ),
-        (
+        case("from_scipy_12_6", "2026-08-18", drop_months=12, cooldown_months=6),
+        case("from_pydantic_12_0", "2026-08-18", drop_months=12, cooldown_months=0),
+        case(
             "from_pyright_12_0",
             "2026-08-18",
-            {
-                "drop_months": 12,
-                "cooldown_months": 0,
-                "no_groups": True,
-                "no_extras": True,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=12,
+            cooldown_months=0,
+            no_groups=True,
+            no_extras=True,
         ),
-        (
+        case(
             "from_matplotlib_360_360",
             "2026-08-18",
-            {
-                "drop_months": 360,
-                "cooldown_months": 360,
-                "no_groups": True,
-                "no_extras": True,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            drop_months=360,
+            cooldown_months=360,
+            no_groups=True,
+            no_extras=True,
         ),
-        ("dry_run", "2026-08-18", {"dry_run": True}),
-        # numpy 2.0 is the oldest minor release in the window, but only
-        # numpy 2.1 and later have wheels for Python 3.13.
-        (
+        case("dry_run", "2026-08-18", dry_run=True),
+        case(
             "require_wheels_24_21",
             "2026-06-15",
-            {"require_wheels": True, "verbosity": DEFAULT_TEST_VERBOSITY},
+            note=(
+                "numpy 2.0 is the oldest minor release in the window, but only "
+                "numpy 2.1 and later have wheels for Python 3.13."
+            ),
+            require_wheels=True,
         ),
-        # Without checking Requires-Python, numpy 2.4.1 would be chosen,
-        # but it needs Python 3.11 and the project supports Python 3.10.
-        (
+        case(
             "requires_python_12_6",
             "2026-12-15",
-            {
-                "drop_months": 12,
-                "cooldown_months": 6,
-                "verbosity": DEFAULT_TEST_VERBOSITY,
-            },
+            note=(
+                "Without checking Requires-Python, numpy 2.4.1 would be chosen, "
+                "but it needs Python 3.11 and the project supports Python 3.10."
+            ),
+            drop_months=12,
+            cooldown_months=6,
         ),
     ],
 )
-def test_bumping_minimum_requirements(  # ruff:ignore[D103,PLR0913]
+def test_bumping_minimum_requirements(  # ruff:ignore[D103,PLR0913,PLR0917]
     tmp_path: Path,
     monkeypatch: MonkeyPatch,
     freezer,  # ruff:ignore[ANN001]
     subdir: str,
     kwargs: dict[str, typing.Any],
     date: str,
+    note: str | None,
 ) -> None:
     freezer.move_to(date)
 
@@ -326,7 +256,7 @@ def test_bumping_minimum_requirements(  # ruff:ignore[D103,PLR0913]
     bumper.run()
 
     if errmsg := get_errmsg_from_file_comparison(pyproject, expected_pyproject, subdir):
-        pytest.fail(reason=errmsg)
+        pytest.fail(reason=f"{errmsg}\n\nNote: {note}" if note else errmsg)
 
 
 @pytest.mark.parametrize(

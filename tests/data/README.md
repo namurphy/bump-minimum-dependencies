@@ -25,7 +25,11 @@ Create a file for what `pyproject.toml` should change into. It must be exact.
 cp pyproject.toml pyproject.expected.toml
 ```
 
-Add the test case to the parametrization for `test_bumping_minimum_requirements` in `tests/test_bump.py`, including the options to pass to it.
+Add the test case to the parametrization for `test_bumping_minimum_requirements` in `tests/test_bump.py`, with the date to freeze time at and the options to pass to `Inputs`. When the expected result isn't obvious, explain it with `note`, which is shown when the test fails:
+
+```python
+case("test_case_name", "2026-01-01", drop_months=24, cooldown_months=21)
+```
 
 Record the PyPI responses for any packages that don't have one in `tests/data/pypi/` yet, by listing them in `RECORD_PYPI` (here, numpy and scipy). Only the packages listed are recorded again. This needs network access:
 
