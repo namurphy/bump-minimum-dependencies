@@ -153,3 +153,39 @@ def test_table_notes_failure_reasons() -> None:
     assert text.count("failed (2)") == 1
     assert "(1) vtk: ambiguous" in text
     assert "(2) vtk: other" in text
+
+
+def test_table_wheels_column_no_release_has_any() -> None:
+    """
+    Test that the platforms aren't listed when no release has wheels for
+    any platform checked, but are when some release has them for one.
+    """
+    platforms = ("linux-x86_64", "macos-arm64", "windows-amd64")
+    report = bump.BumpReport(
+        (
+            bump.PlannedBump(
+                Requirement("cymysql"),
+                "cymysql>=1",
+                missing_wheels=platforms,
+                unavailable_wheels=platforms,
+                wheel_platforms=platforms,
+            ),
+            bump.PlannedBump(
+                Requirement("mysqlclient"),
+                "mysqlclient>=2.2",
+                missing_wheels=platforms[:2],
+                unavailable_wheels=platforms[:2],
+                wheel_platforms=platforms,
+            ),
+        ),
+        dry_run=True,
+    )
+    lines = _table_text(report).splitlines()
+    cymysql = next(line for line in lines if "cymysql" in line)
+    assert "no release has any" in cymysql
+    assert "linux" not in cymysql
+    assert any(
+        "mysqlclient" in line
+        and "no release has any for linux-x86_64, macos-arm64" in line
+        for line in lines
+    )

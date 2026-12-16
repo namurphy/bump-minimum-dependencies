@@ -890,12 +890,14 @@ def test_plan(basic_bumper: bump.BumpMinimumDependencies) -> None:
             "numpy>=1.26",
             bump.Category("group", "group"),
             missing_wheels=no_wheels,
+            wheel_platforms=no_wheels,
         ),
         bump.PlannedBump(
             Requirement("numpy>=1.22.4"),
             "numpy>=1.26",
             bump.Category("extra", "group"),
             missing_wheels=no_wheels,
+            wheel_platforms=no_wheels,
         ),
     ]
     assert {planned.category.label for planned in plan} == {
