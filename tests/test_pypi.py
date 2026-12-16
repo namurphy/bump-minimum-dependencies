@@ -9,6 +9,7 @@ import requests
 from packaging.version import Version
 
 from bump_minimum_dependencies.pypi import PyPIClient
+from bump_minimum_dependencies.utils import ReleaseFile
 
 PROJECT_PAGE: dict[str, Any] = {
     "name": "zope-interface",
@@ -22,6 +23,7 @@ PROJECT_PAGE: dict[str, Any] = {
             "filename": "zope_interface-7.0-cp312-cp312-win_amd64.whl",
             "upload-time": "2024-07-31T12:00:00.000000Z",
             "yanked": False,
+            "requires-python": ">=3.8",
         },
         {
             "filename": "zope_interface-7.1b1.tar.gz",
@@ -77,6 +79,36 @@ def test_release_dates_returns_copy(monkeypatch: pytest.MonkeyPatch) -> None:  #
     client = PyPIClient(session=RecordingSession(monkeypatch).session)
     client.release_dates("zope.interface").clear()
     assert client.release_dates("zope.interface")
+
+
+def test_release_files(monkeypatch: pytest.MonkeyPatch) -> None:  # ruff:ignore[D103]
+    client = PyPIClient(session=RecordingSession(monkeypatch).session)
+    assert client.release_files("zope.interface") == {
+        Version("7.0"): [
+            ReleaseFile(
+                "zope_interface-7.0-cp312-cp312-win_amd64.whl",
+                dt.date(2024, 7, 31),
+                ">=3.8",
+            ),
+            ReleaseFile("zope_interface-7.0.tar.gz", dt.date(2024, 8, 1)),
+        ]
+    }
+
+
+def test_release_files_and_dates_share_one_request(  # ruff:ignore[D103]
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = RecordingSession(monkeypatch)
+    client = PyPIClient(session=session.session)
+    client.release_files("zope.interface")
+    client.release_dates("Zope.Interface")
+    assert session.urls == ["https://pypi.org/simple/zope-interface/"]
+
+
+def test_release_files_returns_copy(monkeypatch: pytest.MonkeyPatch) -> None:  # ruff:ignore[D103]
+    client = PyPIClient(session=RecordingSession(monkeypatch).session)
+    client.release_files("zope.interface")[Version("7.0")].clear()
+    assert client.release_files("zope.interface")[Version("7.0")]
 
 
 def test_index_url(monkeypatch: pytest.MonkeyPatch) -> None:  # ruff:ignore[D103]

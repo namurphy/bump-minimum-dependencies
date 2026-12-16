@@ -134,3 +134,54 @@ def test_make_version_to_release_date_dict_certifi() -> None:  # ruff:ignore[D10
     )
     ver = packaging.version.Version("2025.10.5")
     assert ver in result
+
+
+def test_make_version_to_files_dict() -> None:  # ruff:ignore[D103]
+    response = {
+        "name": "example",
+        "files": [
+            {
+                "filename": "example-1.0.tar.gz",
+                "upload-time": "2024-01-03T00:00:00Z",
+                "yanked": False,
+                "requires-python": "",
+            },
+            {
+                "filename": "example-1.0-py3-none-any.whl",
+                "upload-time": "2024-01-02T00:00:00Z",
+                "yanked": False,
+                "requires-python": ">=3.10",
+            },
+            {
+                "filename": "example-1.0-cp310-cp310-win_amd64.whl",
+                "upload-time": "2024-01-01T00:00:00Z",
+                "yanked": "broken wheel",
+            },
+            {
+                "filename": "example-1.1rc1-py3-none-any.whl",
+                "upload-time": "2024-02-01T00:00:00Z",
+                "yanked": False,
+            },
+        ],
+    }
+    result = utils.make_version_to_files_dict(response)
+    assert result == {
+        packaging.version.Version("1.0"): [
+            utils.ReleaseFile(
+                "example-1.0-py3-none-any.whl", dt.date(2024, 1, 2), ">=3.10"
+            ),
+            utils.ReleaseFile("example-1.0.tar.gz", dt.date(2024, 1, 3)),
+        ]
+    }
+    assert utils.make_version_to_release_date_dict(response) == {
+        packaging.version.Version("1.0"): dt.date(2024, 1, 2)
+    }
+    all_files = utils.make_version_to_files_dict(
+        response, skip_prerelease=False, skip_yanked=False
+    )
+    assert [f.filename for f in all_files[packaging.version.Version("1.0")]] == [
+        "example-1.0-cp310-cp310-win_amd64.whl",
+        "example-1.0-py3-none-any.whl",
+        "example-1.0.tar.gz",
+    ]
+    assert packaging.version.Version("1.1rc1") in all_files

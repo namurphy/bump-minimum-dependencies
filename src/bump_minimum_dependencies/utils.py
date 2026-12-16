@@ -1,6 +1,8 @@
 """Package utilities."""
 
 __all__ = [
+    "ReleaseFile",
+    "make_version_to_files_dict",
     "make_version_to_release_date_dict",
     "normalize_requirement_string",
     "version_from_pypi_filename",
@@ -8,6 +10,7 @@ __all__ = [
 
 import datetime as dt
 import re
+from dataclasses import dataclass
 
 from packaging.requirements import Requirement
 from packaging.utils import (
@@ -111,20 +114,89 @@ def version_from_pypi_filename(
     return _version_from_legacy_filename(filename, package_name)
 
 
-def make_version_to_release_date_dict(
+@dataclass(frozen=True)
+class ReleaseFile:
+    """
+    A file uploaded to a package index for one release.
+
+    Parameters
+    ----------
+    filename : str
+        The name of the file, such as a wheel or an sdist.
+
+    upload_date : `~datetime.date`
+        The date the file was uploaded, in UTC.
+
+    requires_python : str or `None`, optional
+        The ``Requires-Python`` metadata of the file as given by the
+        index, or `None` if the index gives none.
+
+    Examples
+    --------
+    >>> import datetime as dt
+    >>> ReleaseFile("example-1.0-py3-none-any.whl", dt.date(2024, 1, 1)).is_wheel
+    True
+    """
+
+    filename: str
+    upload_date: dt.date
+    requires_python: str | None = None
+
+    @property
+    def is_wheel(self) -> bool:
+        """`True` if the file is a wheel."""
+        return self.filename.endswith(".whl")
+
+
+def make_version_to_files_dict(
     response: dict,
     *,
     skip_prerelease: bool = True,
     skip_yanked: bool = True,
-) -> dict[Version, dt.date]:
+) -> dict[Version, list[ReleaseFile]]:
     """
-    Take a response from a requests query and create a dict that maps
-    Version objects to date objects for when they were released.
+    Group the files on a project page of the Simple Repository API by
+    the version of the release they belong to.
 
-    Prereleases and yanked releases are excluded from the lists by
-    default, as well as releases that use non-standard version specifiers.
+    Parameters
+    ----------
+    response : dict
+        The decoded JSON project page, with ``name`` and ``files`` keys.
+
+    skip_prerelease : bool, optional
+        If `True`, leave out the files of prereleases.
+
+    skip_yanked : bool, optional
+        If `True`, leave out yanked files.
+
+    Returns
+    -------
+    dict of `~packaging.version.Version` to list of `ReleaseFile`
+        The files of each version, sorted by upload date. Files with
+        no valid version are left out.
+
+    Examples
+    --------
+    >>> response = {
+    ...     "name": "example",
+    ...     "files": [
+    ...         {
+    ...             "filename": "example-1.0.tar.gz",
+    ...             "upload-time": "2024-01-02T00:00:00Z",
+    ...             "yanked": False,
+    ...             "requires-python": ">=3.10",
+    ...         },
+    ...         {
+    ...             "filename": "example-1.0-py3-none-any.whl",
+    ...             "upload-time": "2024-01-01T00:00:00Z",
+    ...             "yanked": False,
+    ...         },
+    ...     ],
+    ... }
+    >>> [f.filename for f in make_version_to_files_dict(response)[Version("1.0")]]
+    ['example-1.0-py3-none-any.whl', 'example-1.0.tar.gz']
     """
-    version_to_release_dates: dict[Version, dt.date] = {}
+    version_to_files: dict[Version, list[ReleaseFile]] = {}
 
     for file in response["files"]:
         version = version_from_pypi_filename(
@@ -142,16 +214,44 @@ def make_version_to_release_date_dict(
             continue
 
         date_string: str = file["upload-time"].split("T")[0]
-        release_date: dt.date = dt.datetime.strptime(  # ruff:ignore[DTZ007]
+        upload_date: dt.date = dt.datetime.strptime(  # ruff:ignore[DTZ007]
             date_string,
             "%Y-%m-%d",
         ).date()
 
-        if version not in version_to_release_dates:
-            version_to_release_dates[version] = release_date
-        else:
-            version_to_release_dates[version] = min(
-                version_to_release_dates[version], release_date
+        version_to_files.setdefault(version, []).append(
+            ReleaseFile(
+                filename=file["filename"],
+                upload_date=upload_date,
+                requires_python=file.get("requires-python") or None,
             )
+        )
 
-    return version_to_release_dates
+    for files in version_to_files.values():
+        files.sort(key=lambda f: f.upload_date)
+
+    return version_to_files
+
+
+def make_version_to_release_date_dict(
+    response: dict,
+    *,
+    skip_prerelease: bool = True,
+    skip_yanked: bool = True,
+) -> dict[Version, dt.date]:
+    """
+    Take a response from a requests query and create a dict that maps
+    Version objects to date objects for when they were released.
+
+    The release date of a version is the date of its earliest upload.
+    Prereleases and yanked releases are excluded from the lists by
+    default, as well as releases that use non-standard version specifiers.
+    """
+    return {
+        version: min(file.upload_date for file in files)
+        for version, files in make_version_to_files_dict(
+            response,
+            skip_prerelease=skip_prerelease,
+            skip_yanked=skip_yanked,
+        ).items()
+    }

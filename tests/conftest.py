@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 PYPI_DATA = Path(__file__).parent / "data" / "pypi"
 SIMPLE_API = "https://pypi.org/simple/"
 _FILE_KEYS = ("filename", "upload-time", "yanked")
+_OPTIONAL_FILE_KEYS = ("requires-python",)
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -42,24 +43,41 @@ def recorded_response_path(name: str) -> Path:
     return PYPI_DATA / f"{canonicalize_name(name)}.json"
 
 
+def _keep(file: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the keys of a file that the client uses."""
+    kept = {k: file[k] for k in _FILE_KEYS}
+    kept.update({k: file[k] for k in _OPTIONAL_FILE_KEYS if file.get(k)})
+    return kept
+
+
 def _trim(project_page: dict[str, Any]) -> dict[str, Any]:
     """
-    Keep only the parts of a project page that affect release dates.
+    Keep only the parts of a project page that the client uses.
 
-    For each version, keep the earliest upload among yanked files and
-    the earliest among other files, since `make_version_to_release_date_dict`
-    uses only those. Files with no valid version are dropped.
+    For each version, keep every wheel that is not yanked, so that the
+    wheels available for a release can be tested, plus the earliest
+    other file that is not yanked and the earliest yanked file. This
+    keeps the earliest upload that is not yanked, which sets the
+    release date in `make_version_to_files_dict`. Files with no valid
+    version are dropped.
     """
-    earliest: dict[tuple[Version, bool], dict[str, Any]] = {}
+    kept: dict[tuple[Version, bool, bool], list[dict[str, Any]]] = {}
     for file in project_page["files"]:
         version = version_from_pypi_filename(file["filename"], project_page["name"])
         if version is None:
             continue
-        key = (version, bool(file["yanked"]))
-        if key not in earliest or file["upload-time"] < earliest[key]["upload-time"]:
-            earliest[key] = {k: file[k] for k in _FILE_KEYS}
+        yanked = bool(file["yanked"])
+        wheel = file["filename"].endswith(".whl") and not yanked
+        key = (version, yanked, wheel)
+        if wheel:
+            kept.setdefault(key, []).append(_keep(file))
+        elif key not in kept or file["upload-time"] < kept[key][0]["upload-time"]:
+            kept[key] = [_keep(file)]
 
-    files = sorted(earliest.values(), key=lambda file: file["upload-time"])
+    files = sorted(
+        (file for group in kept.values() for file in group),
+        key=lambda file: (file["upload-time"], file["filename"]),
+    )
     return {"name": project_page["name"], "files": files}
 
 

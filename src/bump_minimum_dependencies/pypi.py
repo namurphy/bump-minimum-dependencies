@@ -19,9 +19,9 @@ class PyPIClient:
     """
     A client for the Simple Repository API of a package index.
 
-    The client reuses one HTTP session and caches the release dates of
-    each package, so a package listed in several categories of
-    dependencies is only fetched once.
+    The client reuses one HTTP session and caches the files of each
+    release of each package, so a package listed in several categories
+    of dependencies is only fetched once.
 
     Parameters
     ----------
@@ -53,7 +53,9 @@ class PyPIClient:
             session if session is not None else requests.Session()
         )
         self.timeout: float = timeout
-        self._release_dates: dict[NormalizedName, dict[Version, dt.date]] = {}
+        self._release_files: dict[
+            NormalizedName, dict[Version, list[utils.ReleaseFile]]
+        ] = {}
 
     def project_url(self, name: str) -> str:
         """
@@ -104,13 +106,12 @@ class PyPIClient:
         response.raise_for_status()
         return response.json()
 
-    def release_dates(self, name: str) -> dict[Version, dt.date]:
+    def release_files(self, name: str) -> dict[Version, list[utils.ReleaseFile]]:
         """
-        Get the release date of each version of a package.
+        Get the files uploaded for each version of a package.
 
-        Prereleases and yanked releases are excluded. Results are
-        cached by normalized package name; failed requests are not
-        cached.
+        Prereleases and yanked files are excluded. Results are cached
+        by normalized package name; failed requests are not cached.
 
         Parameters
         ----------
@@ -119,9 +120,9 @@ class PyPIClient:
 
         Returns
         -------
-        dict of `~packaging.version.Version` to `~datetime.date`
-            The date each version was first uploaded. This is a copy,
-            so changing it does not change the cache.
+        dict of `~packaging.version.Version` to list of `~bump_minimum_dependencies.utils.ReleaseFile`
+            The files of each version, sorted by upload date. This is a
+            copy, so changing it does not change the cache.
 
         Raises
         ------
@@ -132,10 +133,43 @@ class PyPIClient:
             If the response is not valid JSON.
         """
         key = canonicalize_name(name)
-        if key not in self._release_dates:
-            self._release_dates[key] = utils.make_version_to_release_date_dict(
+        if key not in self._release_files:
+            self._release_files[key] = utils.make_version_to_files_dict(
                 response=self.get_project(name),
                 skip_yanked=True,
                 skip_prerelease=True,
             )
-        return dict(self._release_dates[key])
+        return {
+            version: list(files) for version, files in self._release_files[key].items()
+        }
+
+    def release_dates(self, name: str) -> dict[Version, dt.date]:
+        """
+        Get the release date of each version of a package.
+
+        The release date of a version is the date of its earliest
+        upload that is not yanked. Prereleases and yanked releases are
+        excluded. This uses the same cache as `release_files`.
+
+        Parameters
+        ----------
+        name : str
+            The name of the package.
+
+        Returns
+        -------
+        dict of `~packaging.version.Version` to `~datetime.date`
+            The date each version was first uploaded.
+
+        Raises
+        ------
+        requests.HTTPError
+            If the index returns an error status.
+
+        requests.exceptions.JSONDecodeError
+            If the response is not valid JSON.
+        """
+        return {
+            version: min(file.upload_date for file in files)
+            for version, files in self.release_files(name).items()
+        }
