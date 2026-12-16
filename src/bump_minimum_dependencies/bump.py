@@ -1757,7 +1757,12 @@ class BumpMinimumDependencies:
         """
         if category is None:
             category = Category()
-        dependencies_to_update = [r for r in requirements if self._should_update(r)]
+        # Sort, since the order of a set of requirements changes from one run
+        # to the next, and it sets the order of the summary table.
+        dependencies_to_update = sorted(
+            (r for r in requirements if self._should_update(r)),
+            key=lambda r: (canonicalize_name(r.name), str(r)),
+        )
 
         if dependencies_to_update:
             logger.debug(

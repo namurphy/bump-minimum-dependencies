@@ -15,6 +15,7 @@ from _pytest.mark import ParameterSet
 from _pytest.monkeypatch import MonkeyPatch
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
+from packaging.utils import canonicalize_name
 from packaging.version import Version
 from rich.console import Console
 
@@ -1515,6 +1516,29 @@ def test_planned_updates(  # ruff:ignore[PLR0913]
     assert pyproject_file.read_text() == pyproject
     assert len(plan) == len(expected)
     assert {(p.category.label, p.new_requirement) for p in plan} == expected
+
+
+def test_planned_updates_sorted(
+    tmp_path: Path,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    """
+    Test that the updates in a category are planned in order of package
+    name and then requirement, whatever the order of the set they come
+    from, so that the summary table is the same from run to run.
+    """
+    freezer.move_to("2026-06-15")
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text(
+        "[project]\n"
+        'name = "example"\n'
+        'dependencies = ["Jinja2", "ipython", "dask", "fsspec", "coverage", '
+        '"build", "h5py", "cython"]\n'
+    )
+    plan = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject_file)).plan()
+    names = [canonicalize_name(p.original.name) for p in plan]
+    assert len(names) > 1
+    assert names == sorted(names)
 
 
 NAMES_PYPROJECT = """\
