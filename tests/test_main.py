@@ -126,3 +126,30 @@ def test_cli_pyproject_file_name(tmp_path: Path) -> None:
     result = CliRunner().invoke(main, [f"--pyproject-file={other}", "--dry-run"])
     assert result.exit_code == 1
     assert "can only change a file named pyproject.toml" in result.output
+
+
+MARKERS_PYPROJECT = """\
+[project]
+name = "example"
+dependencies = ["numpy>=1.22.4; python_version < '3.14'"]
+"""
+
+
+def test_cli_bump_markers(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    """Test that --bump-markers keeps the marker in the uv add command."""
+    freezer.move_to("2026-01-01")
+    (tmp_path / "pyproject.toml").write_text(MARKERS_PYPROJECT)
+    monkeypatch.chdir(tmp_path)
+
+    without_flag = CliRunner().invoke(main, ["--dry-run"])
+    with_flag = CliRunner().invoke(main, ["--dry-run", "--bump-markers"])
+
+    assert without_flag.exit_code == with_flag.exit_code == 0
+    assert without_flag.stdout == ""
+    assert with_flag.stdout == (
+        "uv add --frozen 'numpy>=1.26; python_version < \"3.14\"'\n"
+    )

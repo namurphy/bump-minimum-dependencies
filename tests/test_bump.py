@@ -62,6 +62,16 @@ def get_errmsg_from_file_comparison(  # ruff:ignore[D103]
     ("subdir", "date", "kwargs"),
     [
         (
+            "bump_markers_24_21",
+            "2026-01-01",
+            {
+                "drop_months": 24,
+                "cooldown_months": 21,
+                "bump_markers": True,
+                "verbosity": DEFAULT_TEST_VERBOSITY,
+            },
+        ),
+        (
             "uv_sources_24_21",
             "2026-01-01",
             {

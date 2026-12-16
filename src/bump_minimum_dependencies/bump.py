@@ -19,6 +19,7 @@ import functools
 import shlex
 import shutil
 import subprocess
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Literal, Self
@@ -506,6 +507,11 @@ def get_new_requirement_for_package(
         new_requirement = f"{requirement.name}[{','.join(sorted(requirement.extras))}]{combined_requirement}"
     else:
         new_requirement = f"{requirement.name}{combined_requirement}"
+
+    # uv add replaces the requirement with the same name and marker, so the
+    # marker is kept. It is appended after normalization, which lowercases.
+    if requirement.marker:
+        new_requirement += f"; {requirement.marker}"
 
     logger.debug(
         f"{package_prefix(requirement.name)} Combined requirement: {new_requirement}",
@@ -1017,6 +1023,13 @@ class BumpMinimumDependencies:
             for requirement in dependencies_to_update
             if requirement.marker
         }
+        if inputs.bump_markers:
+            # Only skip packages with more than one requirement, since it is
+            # unclear which of them uv add would replace.
+            counts = Counter(canonicalize_name(r.name) for r in dependencies_to_update)
+            packages_with_markers = {
+                name for name in packages_with_markers if counts[name] > 1
+            }
 
         planned: list[PlannedBump] = []
         for requirement in dependencies_to_update:

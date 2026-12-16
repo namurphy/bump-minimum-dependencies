@@ -23,6 +23,7 @@ def test_conversions() -> None:
     assert inputs.skip_package == ("NumPy",)
     assert inputs.packages_to_skip == frozenset({"numpy"})
     assert inputs == Inputs(skip_package=("NumPy",))
+    assert inputs.bump_markers is False
 
 
 @pytest.mark.parametrize(

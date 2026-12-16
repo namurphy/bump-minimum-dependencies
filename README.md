@@ -29,10 +29,11 @@ Usage: bump-minimum-dependencies [OPTIONS]
   the drop date.
 
   Existing requirements will not be changed when the new minimum version is
-  incompatible with old requirements, a requirement has markers, or there are
-  multiple `!=` exclusions in the combined requirement. Requirements for the
-  project itself, requirements given by a URL, and packages with an entry in
-  `[tool.uv.sources]` are skipped.
+  incompatible with old requirements, a requirement has markers (unless
+  --bump-markers is given), or there are multiple `!=` exclusions in the
+  combined requirement. Requirements for the project itself, requirements
+  given by a URL, and packages with an entry in `[tool.uv.sources]` are
+  skipped.
 
   "Groups" refers to dependency groups while "extras" refers to categories of
   optional dependencies.
@@ -66,6 +67,10 @@ Options:
   --skip-core                     Do not update core project dependencies.
   --dry-run                       Instead of performing updates, print the uv
                                   commands that would be run.
+  --bump-markers                  Also update requirements with environment
+                                  markers when the package has only one
+                                  requirement in its category. uv may rewrite
+                                  the markers into an equivalent form.
   --verbosity [DEBUG|INFO|WARNING|ERROR|CRITICAL|NOTSET]
                                   Logging verbosity level.  [default: WARNING]
   --version                       Show the version and exit.
@@ -142,7 +147,7 @@ bump-minimum-dependencies --only-group=test
 
 - Requirements that use `==`, `~=`, or multiple `!=` comparisons or non-standard [version specifiers] might not be updated.
 
-- This tool does not update `build-system.requires` or requirements with markers (such as `'setuptools; python_version > "3.11"'`).
+- This tool does not update `build-system.requires`. Requirements with markers (such as `'setuptools; python_version > "3.11"'`) are only updated with `--bump-markers`, and only when the package has one requirement in that category. uv may then rewrite the marker into an equivalent form, such as `platform_system == "Windows"` into `sys_platform == 'win32'`.
 
 ## Feature requests and bug reports
 

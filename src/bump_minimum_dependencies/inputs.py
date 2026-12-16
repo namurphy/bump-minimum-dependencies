@@ -49,6 +49,7 @@ class Inputs:
     skip_group: tuple[str, ...]
     skip_extra: tuple[str, ...]
     dry_run: bool
+    bump_markers: bool
     verbosity: _VerbosityLiteral
 
     def __init__(  # ruff:ignore[PLR0913]
@@ -67,6 +68,7 @@ class Inputs:
         skip_group: tuple[str, ...] | list[str] = (),
         skip_extra: tuple[str, ...] | list[str] = (),
         dry_run: bool = False,
+        bump_markers: bool = False,
         verbosity: _VerbosityLiteral = "WARNING",
     ) -> None:
         values = {
@@ -83,6 +85,7 @@ class Inputs:
             "skip_group": tuple(skip_group),
             "skip_extra": tuple(skip_extra),
             "dry_run": dry_run,
+            "bump_markers": bump_markers,
             "verbosity": verbosity,
         }
         # The dataclass is frozen, so attributes are set this way once.

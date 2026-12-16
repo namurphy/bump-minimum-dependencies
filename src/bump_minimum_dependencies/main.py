@@ -122,6 +122,16 @@ from bump_minimum_dependencies.logging import configure_logging
     help="Instead of performing updates, print the uv commands that would be run.",
 )
 @click.option(
+    "--bump-markers",
+    default=False,
+    is_flag=True,
+    help=(
+        "Also update requirements with environment markers when the package "
+        "has only one requirement in its category. uv may rewrite the markers "
+        "into an equivalent form."
+    ),
+)
+@click.option(
     "--verbosity",
     default="WARNING",
     type=click.Choice(
@@ -147,6 +157,7 @@ def main(  # ruff:ignore[PLR0913]
     skip_group: tuple[str, ...] | list[str],
     skip_extra: tuple[str, ...] | list[str],
     dry_run: bool,
+    bump_markers: bool,
     verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"],
 ) -> None:
     """
@@ -164,8 +175,8 @@ def main(  # ruff:ignore[PLR0913]
 
     Existing requirements will not be changed when the new minimum
     version is incompatible with old requirements, a requirement has
-    markers, or there are multiple `!=` exclusions in the combined
-    requirement. Requirements for the project itself, requirements given
+    markers (unless --bump-markers is given), or there are multiple `!=`
+    exclusions in the combined requirement. Requirements for the project itself, requirements given
     by a URL, and packages with an entry in `[tool.uv.sources]` are
     skipped.
 
@@ -201,6 +212,7 @@ def main(  # ruff:ignore[PLR0913]
         skip_package=skip_package,
         verbosity=verbosity,
         dry_run=dry_run,
+        bump_markers=bump_markers,
     )
 
     try:
