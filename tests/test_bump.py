@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from _pytest.monkeypatch import MonkeyPatch
 from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 from rich.console import Console
 
@@ -430,6 +431,76 @@ def test_select_minimum_version_no_releases() -> None:  # ruff:ignore[D103]
         bump.select_minimum_version(
             {}, drop_date=DROP_DATE, cooldown_date=COOLDOWN_DATE
         )
+
+
+@pytest.mark.parametrize(
+    ("original", "new", "expected"),
+    [
+        pytest.param("", ">=1.26", ">=1.26", id="no original specifier"),
+        pytest.param(">=1.22.4", ">=1.26", ">=1.26", id="raise lower bound"),
+        pytest.param(">=2.4", ">=1.26", ">=2.4", id="original already newer"),
+        pytest.param(">0.1", ">=1.9", ">=1.9", id="exclusive lower bound"),
+        pytest.param(">=1,<9", ">=7.3", ">=7.3,<9", id="keep upper bound"),
+        pytest.param("<2", ">=1", ">=1,<2", id="add lower bound to upper bound"),
+        pytest.param("<2", ">=2", "<2", id="upper bound excludes new minimum"),
+        pytest.param("~=1.20", ">=1.26", "~=1.26", id="compatible release"),
+        pytest.param(
+            "~=1.20", ">=1.26.3", ">=1.26.3,<2", id="compatible release with micro"
+        ),
+        pytest.param("~=1.20", ">=2", "~=1.20", id="compatible release excludes"),
+        pytest.param("~=1.0.0", ">=1.3.7", "~=1.0.0", id="compatible micro excludes"),
+        pytest.param("==2.*", ">=2.1", "~=2.1", id="prefix match"),
+        pytest.param("==1.*", ">=2", "==1.*", id="prefix match excludes"),
+        pytest.param("==0.2.2", ">=0.3", "==0.2.2", id="pin excludes"),
+        pytest.param("==1.1.0", ">=1", "==1.1", id="pin includes"),
+        pytest.param("!=0.19,<2", ">=0.20.1", ">=0.20.1,<2", id="drop old exclusion"),
+        pytest.param(
+            "!=2024.3", ">=2024.1", ">=2024.1,!=2024.3", id="keep new exclusion"
+        ),
+        pytest.param("!=1.2.*", ">=1.3", ">=1.3", id="drop old prefix exclusion"),
+        pytest.param("!=1.2.*", ">=1", ">=1,!=1.2.*", id="keep prefix exclusion"),
+    ],
+)
+def test_combine_requirements(original: str, new: str, expected: str) -> None:  # ruff:ignore[D103]
+    result = bump.combine_requirements(SpecifierSet(original), new)
+    assert result == expected
+
+
+def test_combine_requirements_multiple_exclusions() -> None:
+    """Test that dep_logic's ``||`` output for several ``!=`` is rejected."""
+    with pytest.raises(bump.BrokenSpecifierError):
+        bump.combine_requirements(SpecifierSet(">=0.4.2,!=0.4.3,!=0.4.4"), ">=0.4")
+
+
+@pytest.mark.parametrize(
+    ("new_requirement", "old_requirements", "expected"),
+    [
+        pytest.param("numpy>=1.26.0", ["NumPy>=1.26"], True, id="case and .0"),
+        pytest.param("numpy<2,>=1", ["numpy>=1,<2"], True, id="specifier order"),
+        pytest.param(
+            "dask[dataframe]>=2025.9",
+            ["dask[dataframe]>=2025.9.0"],
+            True,
+            id="extras",
+        ),
+        pytest.param("numpy>=1.27", ["numpy>=1.26"], False, id="new lower bound"),
+        pytest.param(
+            "dask>=2025.9", ["dask[dataframe]>=2025.9"], False, id="different extras"
+        ),
+        pytest.param("numpy>=1.26", ["scipy>=1.26"], False, id="different package"),
+    ],
+)
+def test_requirement_already_included(  # ruff:ignore[D103]
+    new_requirement: str,
+    old_requirements: list[str],
+    *,
+    expected: bool,
+) -> None:
+    result = bump.requirement_already_included(
+        new_requirement=new_requirement,
+        old_requirements=[Requirement(r) for r in old_requirements],
+    )
+    assert result is expected
 
 
 SIMPLE_PYPROJECT = (
