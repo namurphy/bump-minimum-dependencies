@@ -14,8 +14,10 @@ from bump_minimum_dependencies.inputs import (
     DEFAULT_COOLDOWN_MONTHS,
     DEFAULT_DROP_MONTHS,
     Inputs,
+    WheelMode,
 )
 from bump_minimum_dependencies.logging import configure_logging
+from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
 
 
 @click.command(
@@ -132,6 +134,31 @@ from bump_minimum_dependencies.logging import configure_logging
     ),
 )
 @click.option(
+    "--wheels",
+    default="ignore",
+    type=click.Choice(["ignore", "prefer", "require"]),
+    help=(
+        "Whether the new minimum version needs wheels for the lowest Python "
+        "version allowed by project.requires-python, on each --wheel-platform. "
+        "With 'prefer', a minimum version without wheels is raised to the first "
+        "micro release with wheels, if one was made before the cooldown date. "
+        "With 'require', releases without wheels are not considered. Packages "
+        "that never published such wheels are bumped without checking for them."
+    ),
+)
+@click.option(
+    "--wheel-platform",
+    default=[],
+    type=click.Choice(list(PLATFORMS)),
+    help=(
+        "A platform to check for wheels with --wheels. Can be used multiple "
+        f"times. Defaults to {', '.join(DEFAULT_PLATFORMS)}. Linux platforms "
+        "accept manylinux wheels for glibc 2.28 or older, and macOS platforms "
+        "accept wheels for macOS 14 or older."
+    ),
+    multiple=True,
+)
+@click.option(
     "--verbosity",
     default="WARNING",
     type=click.Choice(
@@ -158,6 +185,8 @@ def main(  # ruff:ignore[PLR0913]
     skip_extra: tuple[str, ...] | list[str],
     dry_run: bool,
     bump_markers: bool,
+    wheels: WheelMode,
+    wheel_platform: tuple[str, ...] | list[str],
     verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"],
 ) -> None:
     """
@@ -184,6 +213,10 @@ def main(  # ruff:ignore[PLR0913]
     categories of optional dependencies.
     """
     configure_logging(verbosity)
+
+    if wheel_platform and wheels == "ignore":
+        msg = "--wheel-platform needs --wheels=prefer or --wheels=require."
+        raise click.ClickException(msg)
 
     if cooldown_months > drop_months:
         cooldown_months_was_provided: bool = (
@@ -213,6 +246,8 @@ def main(  # ruff:ignore[PLR0913]
         verbosity=verbosity,
         dry_run=dry_run,
         bump_markers=bump_markers,
+        wheels=wheels,
+        wheel_platform=wheel_platform,
     )
 
     try:

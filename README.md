@@ -71,6 +71,26 @@ Options:
                                   markers when the package has only one
                                   requirement in its category. uv may rewrite
                                   the markers into an equivalent form.
+  --wheels [ignore|prefer|require]
+                                  Whether the new minimum version needs wheels
+                                  for the lowest Python version allowed by
+                                  project.requires-python, on each --wheel-
+                                  platform. With 'prefer', a minimum version
+                                  without wheels is raised to the first micro
+                                  release with wheels, if one was made before
+                                  the cooldown date. With 'require', releases
+                                  without wheels are not considered. Packages
+                                  that never published such wheels are bumped
+                                  without checking for them.  [default:
+                                  ignore]
+  --wheel-platform [linux-x86_64|linux-aarch64|macos-arm64|macos-x86_64|windows-amd64]
+                                  A platform to check for wheels with
+                                  --wheels. Can be used multiple times.
+                                  Defaults to linux-x86_64, macos-arm64,
+                                  windows-amd64. Linux platforms accept
+                                  manylinux wheels for glibc 2.28 or older,
+                                  and macOS platforms accept wheels for macOS
+                                  14 or older.
   --verbosity [DEBUG|INFO|WARNING|ERROR|CRITICAL|NOTSET]
                                   Logging verbosity level.  [default: WARNING]
   --version                       Show the version and exit.
@@ -127,6 +147,12 @@ To bump only the `test` dependency group and skip updates to core project depend
 bump-minimum-dependencies --only-group=test
 ```
 
+To require that each new minimum version has wheels for the lowest Python version allowed by `project.requires-python` on Linux (x86-64), macOS (Apple silicon), and Windows (x86-64), run:
+
+```shell
+bump-minimum-dependencies --wheels=require
+```
+
 ## Usage notes
 
 - Please review and test all updates to `pyproject.toml` before accepting them.
@@ -144,6 +170,8 @@ bump-minimum-dependencies --only-group=test
 ## Limitations and caveats
 
 - This tool does not guarantee that an environment can be created that includes the minimum allowed versions of all direct dependencies, but this can be tested with `uv lock --resolution=lowest-direct --dry-run`.
+
+- With `--wheels`, only wheels for CPython (not the free-threaded build) and the platforms given by `--wheel-platform` are checked. Linux targets accept manylinux wheels for glibc 2.28 or older (not musllinux), and macOS targets accept wheels for macOS 14 or older.
 
 - Requirements that use `==`, `~=`, or multiple `!=` comparisons or non-standard [version specifiers] might not be updated.
 

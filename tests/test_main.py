@@ -153,3 +153,59 @@ def test_cli_bump_markers(
     assert with_flag.stdout == (
         "uv add --frozen 'numpy>=1.26; python_version < \"3.14\"'\n"
     )
+
+
+WHEELS_DATA = Path(__file__).parent / "data" / "wheels_require_24_21"
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        pytest.param([], "uv add --frozen 'numpy>=2'\n", id="ignore"),
+        pytest.param(
+            ["--wheels=require"], "uv add --frozen 'numpy>=2.1'\n", id="require"
+        ),
+        pytest.param(
+            ["--wheels=require", "--wheel-platform=linux-x86_64"],
+            "uv add --frozen 'numpy>=2.1'\n",
+            id="require on one platform",
+        ),
+    ],
+)
+def test_cli_wheels(  # ruff:ignore[D103]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    args: list[str],
+    expected: str,
+) -> None:
+    freezer.move_to("2026-06-15")
+    shutil.copy(WHEELS_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", *args])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == expected
+
+
+def test_cli_wheel_platform_needs_wheels() -> None:  # ruff:ignore[D103]
+    result = CliRunner().invoke(
+        main,
+        [
+            f"--pyproject-file={BASIC_DATA / 'pyproject.toml'}",
+            "--wheel-platform=macos-arm64",
+        ],
+    )
+    assert result.exit_code == 1
+    assert "--wheel-platform needs --wheels" in result.output
+
+
+def test_cli_wheels_need_requires_python(  # ruff:ignore[D103]
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "a"\ndependencies = ["numpy"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", "--wheels=prefer"])
+    assert result.exit_code == 1
+    assert "needs project.requires-python" in result.output

@@ -2,7 +2,13 @@
 
 import datetime as dt
 
-__all__ = ["DAYS_PER_MONTH", "DEFAULT_COOLDOWN_MONTHS", "DEFAULT_DROP_MONTHS", "Inputs"]
+__all__ = [
+    "DAYS_PER_MONTH",
+    "DEFAULT_COOLDOWN_MONTHS",
+    "DEFAULT_DROP_MONTHS",
+    "Inputs",
+    "WheelMode",
+]
 
 import dataclasses
 import functools
@@ -11,6 +17,8 @@ from pathlib import Path
 from typing import Literal
 
 from packaging.utils import canonicalize_name
+
+from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS
 
 DEFAULT_DROP_MONTHS = 24
 DEFAULT_COOLDOWN_MONTHS = 21
@@ -21,6 +29,9 @@ DAYS_PER_MONTH = 30.44
 def _make_normalized_name_set(iterable: tuple[str, ...]) -> frozenset[str]:
     return frozenset(canonicalize_name(s) for s in iterable)
 
+
+WheelMode = Literal["ignore", "prefer", "require"]
+"""How to take wheels into account when selecting a minimum version."""
 
 _VerbosityLiteral = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"]
 
@@ -50,6 +61,8 @@ class Inputs:
     skip_extra: tuple[str, ...]
     dry_run: bool
     bump_markers: bool
+    wheels: WheelMode
+    wheel_platform: tuple[str, ...]
     verbosity: _VerbosityLiteral
 
     def __init__(  # ruff:ignore[PLR0913]
@@ -69,6 +82,8 @@ class Inputs:
         skip_extra: tuple[str, ...] | list[str] = (),
         dry_run: bool = False,
         bump_markers: bool = False,
+        wheels: WheelMode = "ignore",
+        wheel_platform: tuple[str, ...] | list[str] = (),
         verbosity: _VerbosityLiteral = "WARNING",
     ) -> None:
         values = {
@@ -86,6 +101,8 @@ class Inputs:
             "skip_extra": tuple(skip_extra),
             "dry_run": dry_run,
             "bump_markers": bump_markers,
+            "wheels": wheels,
+            "wheel_platform": tuple(wheel_platform),
             "verbosity": verbosity,
         }
         # The dataclass is frozen, so attributes are set this way once.
@@ -136,6 +153,14 @@ class Inputs:
     def groups_to_skip(self) -> frozenset[str]:
         """Normalized names of dependency groups to skip."""
         return _make_normalized_name_set(self.skip_group)
+
+    @property
+    def wheel_platforms(self) -> tuple[str, ...]:
+        """
+        The platforms to check for wheels: those given, or else
+        `~bump_minimum_dependencies.wheels.DEFAULT_PLATFORMS`.
+        """
+        return self.wheel_platform or DEFAULT_PLATFORMS
 
     @functools.cached_property
     def today(self) -> dt.date:

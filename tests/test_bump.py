@@ -280,6 +280,18 @@ def get_errmsg_from_file_comparison(  # ruff:ignore[D103]
             },
         ),
         ("dry_run", "2026-08-18", {"dry_run": True}),
+        # numpy 2.0 is the oldest minor release in the window, but only
+        # numpy 2.1 and later have wheels for Python 3.13.
+        (
+            "wheels_require_24_21",
+            "2026-06-15",
+            {"wheels": "require", "verbosity": DEFAULT_TEST_VERBOSITY},
+        ),
+        (
+            "wheels_prefer_24_21",
+            "2026-06-15",
+            {"wheels": "prefer", "verbosity": DEFAULT_TEST_VERBOSITY},
+        ),
     ],
 )
 def test_bumping_minimum_requirements(  # ruff:ignore[D103,PLR0913]
@@ -482,6 +494,127 @@ def test_select_minimum_version_no_releases() -> None:  # ruff:ignore[D103]
         bump.select_minimum_version(
             {}, drop_date=DROP_DATE, cooldown_date=COOLDOWN_DATE
         )
+
+
+WHEEL_RELEASES = {
+    # 1.0 is before the drop date
+    "1.0.0": "2023-01-01",
+    "1.0.1": "2023-02-01",
+    # 1.1 is the oldest minor release in the window
+    "1.1.0": "2024-02-01",
+    "1.1.1": "2024-03-01",
+    "1.1.2": "2024-04-01",
+    "1.1.3": "2025-02-01",  # in the cooldown period
+    "1.2.0": "2024-06-01",
+    "1.3.0": "2025-03-01",  # in the cooldown period
+}
+
+
+@pytest.mark.parametrize(
+    ("wheels", "with_wheels", "expected"),
+    [
+        pytest.param("ignore", {"1.2.0"}, "1.1.0", id="ignore"),
+        pytest.param("prefer", {"1.1.0", "1.1.1"}, "1.1.0", id="prefer, has wheels"),
+        pytest.param(
+            "prefer", {"1.1.1", "1.1.2"}, "1.1.1", id="prefer, first micro with wheels"
+        ),
+        pytest.param(
+            "prefer",
+            {"1.1.3", "1.2.0"},
+            "1.1.0",
+            id="prefer, micro with wheels in cooldown period",
+        ),
+        pytest.param("prefer", {"1.2.0"}, "1.1.0", id="prefer, other minor"),
+        pytest.param("require", {"1.1.0"}, "1.1.0", id="require, has wheels"),
+        pytest.param("require", {"1.1.2", "1.2.0"}, "1.1.2", id="require, first micro"),
+        pytest.param("require", {"1.2.0"}, "1.2.0", id="require, next minor"),
+        pytest.param(
+            "require",
+            {"1.0.1"},
+            "1.0.1",
+            id="require, newest before drop date",
+        ),
+        pytest.param(
+            "require",
+            {"1.3.0"},
+            "1.3.0",
+            id="require, only release with wheels in cooldown period",
+        ),
+        pytest.param("prefer", set(), "1.1.0", id="prefer, no wheels"),
+        pytest.param("require", set(), "1.1.0", id="require, no wheels"),
+    ],
+)
+def test_select_minimum_version_wheels(  # ruff:ignore[D103]
+    wheels: typing.Literal["ignore", "prefer", "require"],
+    with_wheels: set[str],
+    expected: str,
+) -> None:
+    releases = {Version(v): dt.date.fromisoformat(d) for v, d in WHEEL_RELEASES.items()}
+    result = bump.select_minimum_version(
+        releases,
+        drop_date=DROP_DATE,
+        cooldown_date=COOLDOWN_DATE,
+        wheels=wheels,
+        has_wheels=lambda version: str(version) in with_wheels,
+    )
+    assert result == Version(expected)
+
+
+def test_select_minimum_version_wheels_warns_when_kept(  # ruff:ignore[D103]
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    releases = {Version(v): dt.date.fromisoformat(d) for v, d in WHEEL_RELEASES.items()}
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        bump.select_minimum_version(
+            releases,
+            drop_date=DROP_DATE,
+            cooldown_date=COOLDOWN_DATE,
+            wheels="prefer",
+            has_wheels=lambda version: version == Version("1.2.0"),
+        )
+    assert "Keeping 1.1.0" in caplog.text
+
+
+def test_select_minimum_version_wheels_needs_has_wheels() -> None:  # ruff:ignore[D103]
+    with pytest.raises(ValueError, match="has_wheels is required"):
+        bump.select_minimum_version(
+            {Version("1.0"): DROP_DATE},
+            drop_date=DROP_DATE,
+            cooldown_date=COOLDOWN_DATE,
+            wheels="require",
+        )
+
+
+def test_has_wheels_needs_targets() -> None:  # ruff:ignore[D103]
+    package = bump.BumpSinglePackage("numpy", inputs=Inputs(wheels="require"))
+    with pytest.raises(ValueError, match="wheel_targets is required"):
+        package.has_wheels(Version("2.1.0"))
+
+
+def test_wheels_need_requires_python(tmp_path: Path) -> None:  # ruff:ignore[D103]
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "a"\ndependencies = ["numpy"]\n')
+    with pytest.raises(ValueError, match=r"needs project\.requires-python"):
+        bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject, wheels="prefer"))
+
+
+def test_wheel_targets_from_inputs(tmp_path: Path) -> None:  # ruff:ignore[D103]
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "a"\nrequires-python = ">=3.12"\n')
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(
+            pyproject_file=pyproject,
+            wheels="require",
+            wheel_platform=["linux-aarch64"],
+        )
+    )
+    assert [str(target) for target in bumper.wheel_targets or []] == [
+        "CPython 3.12 on linux-aarch64"
+    ]
+    assert (
+        bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject)).wheel_targets
+        is None
+    )
 
 
 @pytest.mark.parametrize(

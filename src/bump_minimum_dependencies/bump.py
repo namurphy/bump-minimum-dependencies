@@ -20,7 +20,7 @@ import shlex
 import shutil
 import subprocess
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Literal, Self
 
@@ -36,10 +36,15 @@ from rich.table import Table
 from uv import find_uv_bin
 
 from bump_minimum_dependencies import utils
-from bump_minimum_dependencies.inputs import Inputs
+from bump_minimum_dependencies.inputs import Inputs, WheelMode
 from bump_minimum_dependencies.logging import log_uv_command, logger, package_prefix
 from bump_minimum_dependencies.pypi import PyPIClient
 from bump_minimum_dependencies.pyproject import PyProject
+from bump_minimum_dependencies.wheels import (
+    WheelTarget,
+    has_compatible_wheel,
+    wheel_targets,
+)
 
 
 class NoReleasesError(Exception):
@@ -228,7 +233,7 @@ def _adjust_micro(
     return minimum_micro_version
 
 
-def select_minimum_version(
+def _select_by_date(
     releases: Mapping[Version, dt.date],
     *,
     drop_date: dt.date,
@@ -236,55 +241,8 @@ def select_minimum_version(
     prefix: str = "",
 ) -> Version:
     """
-    Select the new minimum version of a package from its release dates.
-
-    The new minimum is the oldest minor release made on or after
-    ``drop_date`` and before ``cooldown_date``. When there is none, it
-    is the newest minor release made before ``drop_date``. When every
-    minor release was made on or after ``cooldown_date``, it is the
-    earliest release. Except in the last case, the micro version may
-    then be raised by `_adjust_micro`.
-
-    Parameters
-    ----------
-    releases : mapping of `~packaging.version.Version` to `~datetime.date`
-        The release date of each version, excluding prereleases and
-        yanked releases.
-
-    drop_date : `~datetime.date`
-        Minor releases made before this date are dropped when possible.
-
-    cooldown_date : `~datetime.date`
-        Minor releases made on or after this date are not chosen when
-        an older one is available.
-
-    prefix : str, optional
-        A prefix for log messages.
-
-    Returns
-    -------
-    `~packaging.version.Version`
-        The new minimum version.
-
-    Raises
-    ------
-    NoReleasesError
-        If no minor releases can be identified.
-
-    Examples
-    --------
-    >>> import datetime as dt
-    >>> releases = {
-    ...     Version("1.0"): dt.date(2020, 1, 1),
-    ...     Version("1.1"): dt.date(2021, 1, 1),
-    ...     Version("1.2"): dt.date(2022, 1, 1),
-    ... }
-    >>> select_minimum_version(
-    ...     releases,
-    ...     drop_date=dt.date(2020, 6, 1),
-    ...     cooldown_date=dt.date(2021, 6, 1),
-    ... )
-    <Version('1.1.0')>
+    Select the new minimum version of a package from its release dates
+    alone. See `select_minimum_version`.
     """
     minors = _minor_releases(releases, prefix=prefix)
 
@@ -332,6 +290,188 @@ def select_minimum_version(
     return new_minimum_version
 
 
+def _same_minor(a: Version, b: Version) -> bool:
+    """
+    Return `True` if two versions have the same epoch, major and minor
+    version.
+
+    Examples
+    --------
+    >>> _same_minor(Version("1.2.0"), Version("1.2.5"))
+    True
+    """
+    return (a.epoch, a.major, a.minor) == (b.epoch, b.major, b.minor)
+
+
+def _prefer_wheels(
+    selected: Version,
+    releases: Mapping[Version, dt.date],
+    *,
+    cooldown_date: dt.date,
+    has_wheels: Callable[[Version], bool],
+    prefix: str = "",
+) -> Version:
+    """
+    Raise a selected minimum version that has no wheels to the lowest
+    release with wheels in the same minor series, made before
+    ``cooldown_date``. Keep it, with a warning, when there is none.
+    """
+    if has_wheels(selected):
+        return selected
+
+    with_wheels = [
+        version
+        for version, release_date in releases.items()
+        if version > selected
+        and _same_minor(version, selected)
+        and release_date < cooldown_date
+        and has_wheels(version)
+    ]
+
+    if not with_wheels:
+        logger.warning(
+            f"{prefix} {selected!s} is missing wheels for some wheel targets, "
+            f"and no later release in its minor series made before "
+            f"{cooldown_date.isoformat()} has wheels for all of them. "
+            f"Keeping {selected!s}."
+        )
+        return selected
+
+    new_minimum_version = min(with_wheels)
+    logger.info(
+        f"{prefix} Bumping micro version from {selected!s} "
+        f"({releases[selected].isoformat()}) to {new_minimum_version!s} "
+        f"({releases[new_minimum_version].isoformat()}), the first release "
+        f"with wheels for all wheel targets."
+    )
+    return new_minimum_version
+
+
+def select_minimum_version(  # ruff:ignore[PLR0913]
+    releases: Mapping[Version, dt.date],
+    *,
+    drop_date: dt.date,
+    cooldown_date: dt.date,
+    prefix: str = "",
+    wheels: WheelMode = "ignore",
+    has_wheels: Callable[[Version], bool] | None = None,
+) -> Version:
+    """
+    Select the new minimum version of a package from its release dates.
+
+    The new minimum is the oldest minor release made on or after
+    ``drop_date`` and before ``cooldown_date``. When there is none, it
+    is the newest minor release made before ``drop_date``. When every
+    minor release was made on or after ``cooldown_date``, it is the
+    earliest release. Except in the last case, the micro version may
+    then be raised by `_adjust_micro`.
+
+    With ``wheels="require"``, releases without wheels are left out
+    before selecting, so a minor series starts at its first release
+    with wheels. With ``wheels="prefer"``, a selected version without
+    wheels is raised to the first release with wheels in the same minor
+    series made before ``cooldown_date``, if there is one. When no
+    release has wheels, ``wheels`` is ignored.
+
+    Parameters
+    ----------
+    releases : mapping of `~packaging.version.Version` to `~datetime.date`
+        The release date of each version, excluding prereleases and
+        yanked releases.
+
+    drop_date : `~datetime.date`
+        Minor releases made before this date are dropped when possible.
+
+    cooldown_date : `~datetime.date`
+        Minor releases made on or after this date are not chosen when
+        an older one is available.
+
+    prefix : str, optional
+        A prefix for log messages.
+
+    wheels : {"ignore", "prefer", "require"}, optional
+        How to take wheels into account.
+
+    has_wheels : callable, optional
+        A function that returns `True` if a version has the wheels
+        needed. Required unless ``wheels`` is ``"ignore"``.
+
+    Returns
+    -------
+    `~packaging.version.Version`
+        The new minimum version.
+
+    Raises
+    ------
+    NoReleasesError
+        If no minor releases can be identified.
+
+    ValueError
+        If ``has_wheels`` is not given and ``wheels`` is not
+        ``"ignore"``.
+
+    Examples
+    --------
+    >>> import datetime as dt
+    >>> releases = {
+    ...     Version("1.0"): dt.date(2020, 1, 1),
+    ...     Version("1.1"): dt.date(2021, 1, 1),
+    ...     Version("1.1.1"): dt.date(2021, 2, 1),
+    ...     Version("1.2"): dt.date(2022, 1, 1),
+    ... }
+    >>> select_minimum_version(
+    ...     releases,
+    ...     drop_date=dt.date(2020, 6, 1),
+    ...     cooldown_date=dt.date(2021, 6, 1),
+    ... )
+    <Version('1.1.0')>
+
+    When only 1.1.1 and later have wheels, the 1.1 series starts at
+    1.1.1:
+
+    >>> select_minimum_version(
+    ...     releases,
+    ...     drop_date=dt.date(2020, 6, 1),
+    ...     cooldown_date=dt.date(2021, 6, 1),
+    ...     wheels="require",
+    ...     has_wheels=lambda version: version >= Version("1.1.1"),
+    ... )
+    <Version('1.1.1')>
+    """
+    if wheels != "ignore":
+        if has_wheels is None:
+            msg = f"has_wheels is required when wheels={wheels!r}."
+            raise ValueError(msg)
+        if not any(has_wheels(version) for version in releases):
+            logger.info(
+                f"{prefix} No release has wheels for all wheel targets. "
+                f"Selecting the minimum version without checking for wheels."
+            )
+            wheels = "ignore"
+
+    if wheels == "require" and has_wheels is not None:
+        releases = {
+            version: release_date
+            for version, release_date in releases.items()
+            if has_wheels(version)
+        }
+
+    new_minimum_version = _select_by_date(
+        releases, drop_date=drop_date, cooldown_date=cooldown_date, prefix=prefix
+    )
+
+    if wheels == "prefer" and has_wheels is not None:
+        new_minimum_version = _prefer_wheels(
+            new_minimum_version,
+            releases,
+            cooldown_date=cooldown_date,
+            has_wheels=has_wheels,
+            prefix=prefix,
+        )
+
+    return new_minimum_version
+
+
 def _name_in(name: str, names: Iterable[str]) -> bool:
     """
     Return `True` if a package name matches any of ``names`` after
@@ -359,6 +499,10 @@ class BumpSinglePackage:
     client : `~bump_minimum_dependencies.pypi.PyPIClient`, optional
         The client used to fetch release information. A new client is
         created if not provided; pass a shared one to reuse its cache.
+
+    wheel_targets : sequence of `~bump_minimum_dependencies.wheels.WheelTarget`, optional
+        The targets that a release needs wheels for. Required unless
+        ``inputs.wheels`` is ``"ignore"``.
     """
 
     def __init__(
@@ -367,6 +511,7 @@ class BumpSinglePackage:
         inputs: Inputs,
         *,
         client: PyPIClient | None = None,
+        wheel_targets: Sequence[WheelTarget] | None = None,
     ) -> None:
         self.name = name
         self.client: PyPIClient = client if client is not None else PyPIClient()
@@ -374,6 +519,7 @@ class BumpSinglePackage:
             self.client.release_dates(name)
         )
         self.inputs = inputs
+        self.wheel_targets: Sequence[WheelTarget] | None = wheel_targets
 
     @property
     def prefix(self) -> str:
@@ -422,6 +568,31 @@ class BumpSinglePackage:
             prefix=self.prefix,
         )
 
+    @functools.cached_property
+    def _filenames(self) -> dict[Version, list[str]]:
+        """The names of the files of each release."""
+        return {
+            version: [file.filename for file in files]
+            for version, files in self.client.release_files(self.name).items()
+        }
+
+    def has_wheels(self, version: Version) -> bool:
+        """
+        Return `True` if a release has a wheel for each of
+        ``wheel_targets``.
+
+        Raises
+        ------
+        ValueError
+            If ``wheel_targets`` was not given.
+        """
+        if self.wheel_targets is None:
+            msg = "wheel_targets is required to check for wheels."
+            raise ValueError(msg)
+        return has_compatible_wheel(
+            self._filenames.get(version, []), self.wheel_targets
+        )
+
     def oldest_supported_release(self) -> str:
         """
         Get the oldest supported release of the package.
@@ -434,6 +605,8 @@ class BumpSinglePackage:
                 drop_date=self.inputs.drop_date,
                 cooldown_date=self.inputs.cooldown_date,
                 prefix=self.prefix,
+                wheels=self.inputs.wheels,
+                has_wheels=self.has_wheels,
             )
         )
 
@@ -489,9 +662,12 @@ def get_new_requirement_for_package(
     inputs: Inputs,
     *,
     client: PyPIClient | None = None,
+    wheel_targets: Sequence[WheelTarget] | None = None,
 ) -> str | None:
     """Combine the time-based requirement with the original requirement."""
-    package_bumper = BumpSinglePackage(requirement.name, inputs=inputs, client=client)
+    package_bumper = BumpSinglePackage(
+        requirement.name, inputs=inputs, client=client, wheel_targets=wheel_targets
+    )
     logger.debug(
         f"{package_prefix(requirement.name)} Original specifier: {requirement.specifier!s}",
     )
@@ -781,6 +957,8 @@ class BumpMinimumDependencies:
         # Validate the selected groups and extras before making changes.
         _ = self.categories_to_update
 
+        self.wheel_targets: list[WheelTarget] | None = self._wheel_targets()
+
         first_message = (
             f"Bumping minimum dependencies for {inputs.pyproject_file.resolve()}"
         )
@@ -791,6 +969,35 @@ class BumpMinimumDependencies:
 
         logger.info(first_message)
         logger.info(second_message)
+
+    def _wheel_targets(self) -> list[WheelTarget] | None:
+        """
+        Get the targets that releases need wheels for, or `None` when
+        wheels are ignored.
+
+        Raises
+        ------
+        ValueError
+            If wheels are not ignored and ``project.requires-python`` is
+            missing, invalid, or allows no version of Python 3.
+        """
+        if self.inputs.wheels == "ignore":
+            return None
+
+        requires_python = self.pyproject.requires_python
+        if requires_python is None:
+            msg = (
+                f"--wheels={self.inputs.wheels} needs project.requires-python "
+                f"in {self.inputs.pyproject_file}, to know which version of "
+                f"Python to check wheels for."
+            )
+            raise ValueError(msg)
+
+        targets = wheel_targets(requires_python, self.inputs.wheel_platforms)
+        logger.info(
+            f"Checking for wheels for {', '.join(str(target) for target in targets)}."
+        )
+        return targets
 
     @property
     def project_name(self) -> str | None:
@@ -971,6 +1178,7 @@ class BumpMinimumDependencies:
                 requirement=requirement,
                 inputs=inputs,
                 client=self.client,
+                wheel_targets=self.wheel_targets,
             )
         except NoReleasesError:
             msg = f"{prefix} No releases identified from PyPI. Skipping."

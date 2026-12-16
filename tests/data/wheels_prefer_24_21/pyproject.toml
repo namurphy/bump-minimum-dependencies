@@ -1,0 +1,7 @@
+[project]
+name = "wheels-prefer-24-21"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=1.22.4",
+]

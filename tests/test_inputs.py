@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from bump_minimum_dependencies.inputs import Inputs
+from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS
 
 
 def test_inputs_are_frozen() -> None:
@@ -57,3 +58,10 @@ def test_dates(freezer) -> None:  # ruff:ignore[ANN001]
     assert inputs.today == dt.date(2026, 1, 1)
     assert inputs.drop_date == dt.date(2024, 1, 1)
     assert inputs.cooldown_date == dt.date(2024, 12, 31)
+
+
+def test_wheel_platforms() -> None:  # ruff:ignore[D103]
+    assert Inputs().wheel_platforms == DEFAULT_PLATFORMS
+    assert Inputs(wheel_platform=["linux-aarch64"]).wheel_platforms == (
+        "linux-aarch64",
+    )
