@@ -809,9 +809,13 @@ def test_plan(basic_bumper: bump.BumpMinimumDependencies) -> None:
     }
 
 
+UV_ERROR = "Cannot perform ambiguous update; found multiple entries for `sunpy`"
+
+
 def test_apply_reports_failures(
     basic_bumper: bump.BumpMinimumDependencies,
     monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Test that a failed uv command is reported and the rest still run."""
     commands: list[list[str]] = []
@@ -823,20 +827,32 @@ def test_apply_reports_failures(
         if command[1] == "add":
             commands.append(command)
         if command[-1].startswith("sunpy"):
-            raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(
+                command, 2, "", f"Using CPython 3.14\nerror: {UV_ERROR}:\n  - detail\n"
+            )
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    report = basic_bumper.run()
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        report = basic_bumper.run()
 
     assert len(commands) == len(report.planned) == 10  # ruff:ignore[PLR2004]
     assert [planned.new_requirement for planned in report.failed] == ["sunpy>=5.1"]
+    assert list(report.failure_reasons.values()) == [UV_ERROR]
+
+    # uv's whole error message is logged, without a Python traceback.
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert errors[0].exc_info is None
+    assert "exit status 2" in errors[0].message
+    assert f"error: {UV_ERROR}:\n  - detail" in errors[0].message
 
     console = Console(record=True, width=120)
     console.print(report.table())
     text = console.export_text()
-    assert "failed" in text
+    assert "failed (1)" in text
+    assert f"(1) sunpy: {UV_ERROR}" in text
     assert "updated" in text
     assert ">=1.22.4" in text
     assert ">=1.26" in text
@@ -857,6 +873,10 @@ def test_apply_uv_not_found(
 
     assert report.failed == report.planned
     assert len(report.planned) == 10  # ruff:ignore[PLR2004]
+    assert all(
+        reason.startswith("uv executable not found")
+        for reason in report.failure_reasons.values()
+    )
 
 
 class FakeUv:
@@ -913,7 +933,9 @@ class FakeUv:
         elif (args[0] == "lock" and self.lock_fails) or (
             args[0] == "add" and self.add_fails
         ):
-            raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(
+                command, 2, "", f"error: uv {args[0]} failed\n"
+            )
         return subprocess.CompletedProcess(command, returncode, "", "")
 
     @property
@@ -1012,6 +1034,7 @@ def test_apply_lock_fails(
     assert report.lock_status == "failed"
     assert not report.failed
     assert "uv.lock was not" in caplog.text
+    assert "error: uv lock failed" in caplog.text
 
     console = Console(record=True, width=120)
     console.print(report.table())

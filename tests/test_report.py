@@ -1,4 +1,4 @@
-"""Test the Wheels column of the summary table."""
+"""Test the summary table."""
 
 from pathlib import Path
 
@@ -135,3 +135,21 @@ def test_plan_reports_missing_wheels_for_marker(  # ruff:ignore[D103]
     monkeypatch.chdir(tmp_path)
     plan = bump.BumpMinimumDependencies(Inputs(bump_markers=True)).plan()
     assert [planned.missing_wheels for planned in plan] == [("linux-x86_64",)]
+
+
+def test_table_notes_failure_reasons() -> None:
+    """Test that failures with the same reason share a numbered note."""
+    first, second, third = (
+        bump.PlannedBump(Requirement(f"vtk{old}"), f"vtk{new}")
+        for old, new in [("<9.8", ">=9.4,<9.8"), (">=9.3", ">=9.4"), ("", ">=9.4")]
+    )
+    report = bump.BumpReport(
+        planned=(first, second, third),
+        failed=(first, second, third),
+        failure_reasons={first: "ambiguous", second: "ambiguous", third: "other"},
+    )
+    text = _table_text(report)
+    assert text.count("failed (1)") == 2  # ruff:ignore[PLR2004]
+    assert text.count("failed (2)") == 1
+    assert "(1) vtk: ambiguous" in text
+    assert "(2) vtk: other" in text

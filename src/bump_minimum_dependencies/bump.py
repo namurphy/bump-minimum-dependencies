@@ -838,6 +838,82 @@ def _uv_executable() -> str:
         return shutil.which("uv") or "uv"
 
 
+def _uv_error_summary(stderr: str, returncode: int) -> str:
+    r"""
+    Get a one-line reason for a failed uv command from its output.
+
+    Parameters
+    ----------
+    stderr : str
+        What the command wrote to standard error.
+
+    returncode : int
+        The exit status of the command.
+
+    Returns
+    -------
+    str
+        The first line that starts with ``error:``, without that prefix,
+        or else the last line of ``stderr``, or else the exit status. A
+        trailing colon, which introduces details on the following lines,
+        is removed.
+
+    Examples
+    --------
+    >>> _uv_error_summary("Using CPython 3.14\nerror: No such group\n", 2)
+    'No such group'
+    >>> _uv_error_summary("error: Multiple entries for `a`:\n - `a>1`\n", 2)
+    'Multiple entries for `a`'
+    >>> _uv_error_summary("", 2)
+    'exit status 2'
+    """
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    for line in lines:
+        if line.startswith("error:"):
+            return line.removeprefix("error:").strip().removesuffix(":")
+    return lines[-1].removesuffix(":") if lines else f"exit status {returncode}"
+
+
+def _run_uv(uv: str, command: list[str]) -> str | None:
+    """
+    Run a uv command, capturing what it writes.
+
+    Parameters
+    ----------
+    uv : str
+        The path of the uv executable.
+
+    command : list of str
+        The command, starting with ``"uv"``.
+
+    Returns
+    -------
+    str or `None`
+        `None` if the command succeeded, or else a one-line reason for
+        the failure. The command and uv's full error output are logged
+        as an error.
+    """
+    command_string = shlex.join(command)
+    try:
+        result = subprocess.run(  # ruff:ignore[S603]
+            [uv, *command[1:]], capture_output=True, text=True, check=False
+        )
+    except FileNotFoundError as exc:
+        reason = f"uv executable not found: {exc}"
+        logger.error(f"Command failed: {command_string}. {reason}")
+        return reason
+    if result.returncode == 0:
+        if result.stderr.strip():
+            logger.debug(result.stderr.strip())
+        return None
+    output = result.stderr.strip() or result.stdout.strip()
+    logger.error(
+        f"Command failed with exit status {result.returncode}: "
+        f"{command_string}\n{output}"
+    )
+    return _uv_error_summary(output, result.returncode)
+
+
 _CategoryKind = Literal["project", "group", "extra"]
 
 
@@ -1039,12 +1115,17 @@ class BumpReport:
         was not to be updated, because it is missing or was out of date
         before the updates, ``--no-lock`` was given, or no update was
         made.
+
+    failure_reasons : mapping of `PlannedBump` to str, optional
+        A one-line reason for each failed update that has one, such as
+        uv's error message.
     """
 
     planned: tuple[PlannedBump, ...] = ()
     failed: tuple[PlannedBump, ...] = ()
     dry_run: bool = False
     lock_status: LockStatus | None = None
+    failure_reasons: Mapping[PlannedBump, str] = dataclasses.field(default_factory=dict)
 
     @property
     def succeeded(self) -> bool:
@@ -1061,6 +1142,29 @@ class BumpReport:
         """
         return not self.failed and self.lock_status != "failed"
 
+    def _failure_notes(self) -> tuple[dict[str, int], dict[PlannedBump, int]]:
+        """
+        Assign numbers to the reasons for the failed updates.
+
+        Failures with the same package and reason share a number.
+
+        Returns
+        -------
+        notes : dict of str to int
+            The number of each note, which names the package and gives
+            the reason, in order.
+
+        note_numbers : dict of `PlannedBump` to int
+            The number of the note for each failed update with a reason.
+        """
+        notes: dict[str, int] = {}
+        note_numbers: dict[PlannedBump, int] = {}
+        for planned in self.failed:
+            if planned in self.failure_reasons:
+                note = f"{planned.original.name}: {self.failure_reasons[planned]}"
+                note_numbers[planned] = notes.setdefault(note, len(notes) + 1)
+        return notes, note_numbers
+
     def table(self) -> Table:
         """
         Summarize the updates as a table.
@@ -1075,9 +1179,20 @@ class BumpReport:
             minimum version has wheels, or which platforms it lacks
             them for, separating those that no release has wheels for.
             Pure-Python packages are marked as not needing wheels.
+            The status of a failed update with a reason refers to a
+            numbered note in the caption that gives the reason.
         """
         title = "Planned updates (dry run)" if self.dry_run else "Updates"
-        table = Table(title=title, caption=_LOCK_CAPTIONS.get(self.lock_status))
+        notes, note_numbers = self._failure_notes()
+        caption_lines = [escape(f"({number}) {note}") for note, number in notes.items()]
+        lock_caption = _LOCK_CAPTIONS.get(self.lock_status)
+        if lock_caption is not None:
+            caption_lines.append(lock_caption)
+        table = Table(
+            title=title,
+            caption="\n".join(caption_lines) or None,
+            caption_justify="left" if note_numbers else "center",
+        )
         show_wheels = any(p.missing_wheels is not None for p in self.planned)
         columns = ["Category", "Package", "Old", "New"]
         if show_wheels:
@@ -1088,6 +1203,8 @@ class BumpReport:
         for planned in self.planned:
             if self.dry_run:
                 status = "not run"
+            elif planned in note_numbers:
+                status = f"[red]failed ({note_numbers[planned]})[/red]"
             elif planned in self.failed:
                 status = "[red]failed[/red]"
             else:
@@ -1814,14 +1931,10 @@ class BumpMinimumDependencies:
             click.echo(shlex.join(command))
             return "dry run"
         log_uv_command(command)
-        try:
-            subprocess.run([uv, *command[1:]], check=True)  # ruff:ignore[S603]
-        except (subprocess.CalledProcessError, FileNotFoundError) as exc_info:
+        if _run_uv(uv, command) is not None:
             logger.error(
-                f"Command failed: {shlex.join(command)}. "
                 f"{self.inputs.pyproject_file} was updated, but {self.lockfile} "
-                "was not.",
-                exc_info=exc_info,
+                "was not."
             )
             return "failed"
         return "updated"
@@ -1852,12 +1965,12 @@ class BumpMinimumDependencies:
         list of `PlannedBump`
             The updates whose ``uv add`` command failed.
         """
-        failed, _ = self._apply(plan)
-        return failed
+        failures, _ = self._apply(plan)
+        return list(failures)
 
     def _apply(
         self, plan: list[PlannedBump]
-    ) -> tuple[list[PlannedBump], LockStatus | None]:
+    ) -> tuple[dict[PlannedBump, str], LockStatus | None]:
         """
         Make the planned updates, then update ``uv.lock`` if needed.
 
@@ -1868,14 +1981,15 @@ class BumpMinimumDependencies:
 
         Returns
         -------
-        failed : list of `PlannedBump`
-            The updates whose ``uv add`` command failed.
+        failures : dict of `PlannedBump` to str
+            The updates whose ``uv add`` command failed, in order, each
+            with a one-line reason taken from uv's error message.
 
         lock_status : LockStatus or `None`
             What happened to ``uv.lock``, or `None` if it was not to be
             updated.
         """
-        failed: list[PlannedBump] = []
+        failures: dict[PlannedBump, str] = {}
         uv_executable = _uv_executable()
         uv = None if self.inputs.dry_run else uv_executable
         # Check the lockfile before pyproject.toml changes.
@@ -1890,17 +2004,18 @@ class BumpMinimumDependencies:
 
             log_uv_command(command)
 
-            try:
-                subprocess.run([uv, *command[1:]], check=True)  # ruff:ignore[S603]
-            except (subprocess.CalledProcessError, FileNotFoundError) as exc_info:
-                logger.error(f"Command failed: {command_string}", exc_info=exc_info)
+            reason = _run_uv(uv, command)
+            if reason is not None:
                 logger.warning(
-                    f"Update not performed: {planned.new_requirement}. Continuing."
+                    f"{package_prefix(planned.original.name)} Update not "
+                    f"performed: {planned.new_requirement}. "
+                    f"{self.inputs.pyproject_file} was not changed for this "
+                    "requirement. Continuing."
                 )
-                failed.append(planned)
-        if not lock or len(failed) == len(plan):
-            return failed, None
-        return failed, self._lock(uv)
+                failures[planned] = reason
+        if not lock or len(failures) == len(plan):
+            return failures, None
+        return failures, self._lock(uv)
 
     def run_uv_commands(
         self,
@@ -1956,10 +2071,11 @@ class BumpMinimumDependencies:
             to ``uv.lock``.
         """
         plan = self.plan()
-        failed, lock_status = self._apply(plan)
+        failures, lock_status = self._apply(plan)
         return BumpReport(
             planned=tuple(plan),
-            failed=tuple(failed),
+            failed=tuple(failures),
+            failure_reasons=failures,
             dry_run=self.inputs.dry_run,
             lock_status=lock_status,
         )
