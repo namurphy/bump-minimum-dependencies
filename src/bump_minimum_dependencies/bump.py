@@ -1068,6 +1068,12 @@ class BumpMinimumDependencies:
             The planned updates.
         """
         logger.info(f"Planning updates for {category.description}.")
+        dynamic = self.pyproject.project.get("dynamic", [])
+        if category.kind == "project" and "dependencies" in dynamic:
+            logger.info(
+                "Project dependencies are listed in project.dynamic, so they "
+                "are not in pyproject.toml and cannot be updated."
+            )
         planned = self._plan_requirements(
             self._requirements_for(category), self.inputs, category=category
         )

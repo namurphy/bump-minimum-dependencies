@@ -594,6 +594,21 @@ def test_no_groups_or_extras(tmp_path: Path) -> None:
     assert bumper.categories_to_update == [bump.Category()]
 
 
+def test_dynamic_dependencies(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that dynamic project dependencies are reported."""
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "example"\ndynamic = ["dependencies"]\n')
+    bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject))
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert bumper.plan() == []
+
+    assert any("listed in project.dynamic" in m for m in caplog.messages)
+
+
 def test_missing_pyproject(tmp_path: Path) -> None:  # ruff:ignore[D103]
     inputs = Inputs(pyproject_file=tmp_path / "pyproject.toml")
     with pytest.raises(FileNotFoundError, match="Cannot load"):
