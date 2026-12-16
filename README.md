@@ -35,6 +35,12 @@ Usage: bump-minimum-dependencies [OPTIONS]
   given by a URL, and packages with an entry in `[tool.uv.sources]` are
   skipped.
 
+  When the project's uv.lock (in the workspace root, for a workspace member)
+  exists and is up to date before any changes, `uv lock` is run after the
+  updates so that uv.lock stays up to date (unless --no-lock is given).
+
+  The exit status is 1 when any `uv add` or `uv lock` command fails.
+
   "Groups" refers to dependency groups while "extras" refers to categories of
   optional dependencies.
 
@@ -67,6 +73,11 @@ Options:
   --no-core                       Do not update core project dependencies.
   --dry-run                       Instead of performing updates, print the uv
                                   commands that would be run.
+  --no-lock                       Do not update uv.lock. By default, when the
+                                  project's uv.lock (in the workspace root,
+                                  for a workspace member) exists and is up to
+                                  date before any changes, it is updated with
+                                  `uv lock` after the updates.
   --bump-markers                  Also update requirements with environment
                                   markers when the package has only one
                                   requirement in its category. uv may rewrite
@@ -165,7 +176,9 @@ bump-minimum-dependencies --require-wheels
 
   - Use uv's `lowest-direct` [resolution strategy] to run tests in an environment containing the minimum versions of direct dependencies.
 
-- This tool invokes `uv add --frozen` to update dependencies in `pyproject.toml` without updating lock files or syncing virtual environments. Requirements may be normalized upon updates.
+- This tool invokes `uv add --frozen` to update dependencies in `pyproject.toml` without syncing virtual environments. Requirements may be normalized upon updates.
+
+- When the project's `uv.lock` exists and is up to date before any changes (according to `uv lock --check`), this tool runs `uv lock` once after the updates so that `uv.lock` stays up to date. `uv lock` keeps the locked versions that still satisfy the new requirements. A `uv.lock` that was already out of date is left alone. For a member of a uv workspace, this is the `uv.lock` in the workspace root (from `uv workspace dir`). Use `--no-lock` to never update `uv.lock`.
 
 - Using [dep-logic] allows bump-minimum-dependencies to handle a wide variety of requirements specifiers and perform logical operations to combine multiple requirements specifiers. For example, `>=4.1,<5` and `>=4.2` will be combined into `>=4.2,<5`.
 

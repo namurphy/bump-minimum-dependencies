@@ -1007,6 +1007,16 @@ class _WheelStatus(TypedDict, total=False):
     pure_python: bool
 
 
+LockStatus = Literal["updated", "failed", "dry run"]
+"""What happened to ``uv.lock`` after the updates."""
+
+_LOCK_CAPTIONS: dict[LockStatus | None, str] = {
+    "updated": "[green]uv.lock updated[/green]",
+    "failed": "[red]uv.lock not updated[/red]",
+    "dry run": "uv.lock not updated (dry run)",
+}
+
+
 @dataclasses.dataclass(frozen=True)
 class BumpReport:
     """
@@ -1022,11 +1032,34 @@ class BumpReport:
 
     dry_run : bool
         Whether the commands were printed instead of run.
+
+    lock_status : {"updated", "failed", "dry run"}, optional
+        What happened to ``uv.lock``: whether ``uv lock`` updated it,
+        failed, or was printed instead of run. `None` when ``uv.lock``
+        was not to be updated, because it is missing or was out of date
+        before the updates, ``--no-lock`` was given, or no update was
+        made.
     """
 
     planned: tuple[PlannedBump, ...] = ()
     failed: tuple[PlannedBump, ...] = ()
     dry_run: bool = False
+    lock_status: LockStatus | None = None
+
+    @property
+    def succeeded(self) -> bool:
+        """
+        Whether every ``uv add`` and ``uv lock`` command that was run
+        succeeded.
+
+        Examples
+        --------
+        >>> BumpReport().succeeded
+        True
+        >>> BumpReport(lock_status="failed").succeeded
+        False
+        """
+        return not self.failed and self.lock_status != "failed"
 
     def table(self) -> Table:
         """
@@ -1036,14 +1069,15 @@ class BumpReport:
         -------
         `rich.table.Table`
             One row per planned update, with its old and new version
-            specifiers and whether it was made. When wheels were checked
+            specifiers and whether it was made. When ``uv.lock`` was to
+            be updated, the caption says whether it was. When wheels were checked
             for any update, a "Wheels" column says whether the new
             minimum version has wheels, or which platforms it lacks
             them for, separating those that no release has wheels for.
             Pure-Python packages are marked as not needing wheels.
         """
         title = "Planned updates (dry run)" if self.dry_run else "Updates"
-        table = Table(title=title)
+        table = Table(title=title, caption=_LOCK_CAPTIONS.get(self.lock_status))
         show_wheels = any(p.missing_wheels is not None for p in self.planned)
         columns = ["Category", "Package", "Old", "New"]
         if show_wheels:
@@ -1666,10 +1700,131 @@ class BumpMinimumDependencies:
             The command, starting with ``uv``.
         """
         uv, add, *options = planned.uv_command
+        return [uv, add, *self._project_options(), *options]
+
+    def _project_options(self) -> list[str]:
+        """
+        Get the uv option that selects this project.
+
+        Returns
+        -------
+        list of str
+            ``--project=<dir>`` when ``pyproject.toml`` is not in the
+            current directory, or else nothing.
+        """
         project_dir = self.inputs.pyproject_file.parent
         if project_dir.resolve() != Path.cwd().resolve():
-            options = [f"--project={project_dir}", *options]
-        return [uv, add, *options]
+            return [f"--project={project_dir}"]
+        return []
+
+    @functools.cached_property
+    def lockfile(self) -> Path:
+        """
+        The path of the ``uv.lock`` that uv uses for this project.
+
+        For a member of a uv workspace, this is the lockfile in the
+        workspace root, which ``uv workspace dir`` gives. When that
+        command fails, such as when ``pyproject.toml`` has no
+        ``[project]`` table, it is the ``uv.lock`` next to
+        ``pyproject.toml``.
+        """
+        fallback = self.inputs.pyproject_file.parent / "uv.lock"
+        command = ["uv", "workspace", "dir", *self._project_options()]
+        try:
+            result = subprocess.run(  # ruff:ignore[S603]
+                [_uv_executable(), *command[1:]],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError:
+            return fallback
+        workspace_dir = result.stdout.strip()
+        if result.returncode != 0 or not workspace_dir:
+            logger.debug(
+                f"Could not find the workspace root with {shlex.join(command)}, "
+                f"so using {fallback}: {result.stderr.strip()}"
+            )
+            return fallback
+        return Path(workspace_dir) / "uv.lock"
+
+    @property
+    def lock_command(self) -> list[str]:
+        """The ``uv lock`` command that updates this project's lockfile."""
+        return ["uv", "lock", *self._project_options()]
+
+    def _should_lock(self, uv: str) -> bool:
+        """
+        Decide whether to update ``uv.lock`` after the updates.
+
+        ``uv.lock`` is updated only when it exists (see `lockfile`) and
+        ``uv lock --check`` says that it is up to date before any
+        changes, so that a lockfile that was already
+        out of date does not get unrelated changes.
+
+        Parameters
+        ----------
+        uv : str
+            The path of the uv executable.
+
+        Returns
+        -------
+        bool
+            Whether to run ``uv lock`` after the updates.
+        """
+        if self.inputs.no_lock or not self.lockfile.is_file():
+            return False
+        command = [*self.lock_command, "--check"]
+        log_uv_command(command)
+        try:
+            result = subprocess.run(  # ruff:ignore[S603]
+                [uv, *command[1:]], capture_output=True, text=True, check=False
+            )
+        except FileNotFoundError as exc_info:
+            logger.warning(
+                f"Could not check whether {self.lockfile} is up to date, so it "
+                f"will not be updated: {exc_info}"
+            )
+            return False
+        if result.returncode != 0:
+            logger.warning(
+                f"{self.lockfile} is out of date with {self.inputs.pyproject_file}, "
+                "so it will not be updated."
+            )
+            logger.debug(result.stderr)
+            return False
+        return True
+
+    def _lock(self, uv: str | None) -> LockStatus:
+        """
+        Run ``uv lock``, or print it for a dry run.
+
+        Parameters
+        ----------
+        uv : str or `None`
+            The path of the uv executable, or `None` for a dry run.
+
+        Returns
+        -------
+        LockStatus
+            What happened to ``uv.lock``.
+        """
+        command = self.lock_command
+        if uv is None:
+            click.echo(shlex.join(command))
+            return "dry run"
+        log_uv_command(command)
+        try:
+            subprocess.run([uv, *command[1:]], check=True)  # ruff:ignore[S603]
+        except (subprocess.CalledProcessError, FileNotFoundError) as exc_info:
+            logger.error(
+                f"Command failed: {shlex.join(command)}. "
+                f"{self.inputs.pyproject_file} was updated, but {self.lockfile} "
+                "was not.",
+                exc_info=exc_info,
+            )
+            return "failed"
+        return "updated"
 
     def apply(self, plan: list[PlannedBump]) -> list[PlannedBump]:
         """
@@ -1681,6 +1836,12 @@ class BumpMinimumDependencies:
         example, when a single package has multiple requirements spread
         out over multiple lines.
 
+        When ``uv.lock`` (next to ``pyproject.toml``, or in the
+        workspace root for a workspace member) is up to date before the
+        updates (checked with ``uv lock --check``,
+        even for a dry run), ``uv lock`` is run once after them, unless
+        ``--no-lock`` was given or every update failed.
+
         Parameters
         ----------
         plan : list of `PlannedBump`
@@ -1691,8 +1852,34 @@ class BumpMinimumDependencies:
         list of `PlannedBump`
             The updates whose ``uv add`` command failed.
         """
+        failed, _ = self._apply(plan)
+        return failed
+
+    def _apply(
+        self, plan: list[PlannedBump]
+    ) -> tuple[list[PlannedBump], LockStatus | None]:
+        """
+        Make the planned updates, then update ``uv.lock`` if needed.
+
+        Parameters
+        ----------
+        plan : list of `PlannedBump`
+            The updates to make.
+
+        Returns
+        -------
+        failed : list of `PlannedBump`
+            The updates whose ``uv add`` command failed.
+
+        lock_status : LockStatus or `None`
+            What happened to ``uv.lock``, or `None` if it was not to be
+            updated.
+        """
         failed: list[PlannedBump] = []
-        uv = None if self.inputs.dry_run else _uv_executable()
+        uv_executable = _uv_executable()
+        uv = None if self.inputs.dry_run else uv_executable
+        # Check the lockfile before pyproject.toml changes.
+        lock = bool(plan) and self._should_lock(uv_executable)
         for planned in plan:
             command = self.uv_command(planned)
             command_string = shlex.join(command)
@@ -1711,7 +1898,9 @@ class BumpMinimumDependencies:
                     f"Update not performed: {planned.new_requirement}. Continuing."
                 )
                 failed.append(planned)
-        return failed
+        if not lock or len(failed) == len(plan):
+            return failed, None
+        return failed, self._lock(uv)
 
     def run_uv_commands(
         self,
@@ -1763,12 +1952,14 @@ class BumpMinimumDependencies:
         Returns
         -------
         BumpReport
-            The planned updates and those that failed.
+            The planned updates, those that failed, and what happened
+            to ``uv.lock``.
         """
         plan = self.plan()
-        failed = self.apply(plan)
+        failed, lock_status = self._apply(plan)
         return BumpReport(
             planned=tuple(plan),
             failed=tuple(failed),
             dry_run=self.inputs.dry_run,
+            lock_status=lock_status,
         )

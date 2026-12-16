@@ -816,10 +816,15 @@ def test_apply_reports_failures(
     """Test that a failed uv command is reported and the rest still run."""
     commands: list[list[str]] = []
 
-    def fake_run(command: list[str], **kwargs: typing.Any) -> None:  # ruff:ignore[ANN401,ARG001]
-        commands.append(command)
+    def fake_run(
+        command: list[str],
+        **kwargs: typing.Any,  # ruff:ignore[ANN401,ARG001]
+    ) -> subprocess.CompletedProcess[str]:
+        if command[1] == "add":
+            commands.append(command)
         if command[-1].startswith("sunpy"):
             raise subprocess.CalledProcessError(1, command)
+        return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
@@ -852,6 +857,279 @@ def test_apply_uv_not_found(
 
     assert report.failed == report.planned
     assert len(report.planned) == 10  # ruff:ignore[PLR2004]
+
+
+class FakeUv:
+    """
+    Record uv commands instead of running them.
+
+    Parameters
+    ----------
+    lock_is_current : bool, optional
+        Whether ``uv lock --check`` succeeds.
+
+    lock_fails : bool, optional
+        Whether ``uv lock`` fails.
+
+    add_fails : bool, optional
+        Whether every ``uv add`` fails.
+
+    workspace_dir : str, optional
+        What ``uv workspace dir`` prints. When empty, it fails, so the
+        lockfile next to ``pyproject.toml`` is used. Its commands are
+        not recorded in `commands`, because they change nothing.
+    """
+
+    def __init__(
+        self,
+        *,
+        lock_is_current: bool = True,
+        lock_fails: bool = False,
+        add_fails: bool = False,
+        workspace_dir: str = "",
+    ) -> None:
+        self.commands: list[list[str]] = []
+        self.workspace_dir = workspace_dir
+        self.lock_is_current = lock_is_current
+        self.lock_fails = lock_fails
+        self.add_fails = add_fails
+
+    def __call__(
+        self,
+        command: list[str],
+        **kwargs: typing.Any,  # ruff:ignore[ANN401,ARG002]
+    ) -> subprocess.CompletedProcess[str]:
+        """Record a command, failing as configured."""
+        args = command[1:]
+        if args[:2] == ["workspace", "dir"]:
+            returncode = 0 if self.workspace_dir else 2
+            return subprocess.CompletedProcess(
+                command, returncode, self.workspace_dir, ""
+            )
+        self.commands.append(["uv", *args])
+        returncode = 0
+        if args[0] == "lock" and "--check" in args:
+            returncode = 0 if self.lock_is_current else 1
+        elif (args[0] == "lock" and self.lock_fails) or (
+            args[0] == "add" and self.add_fails
+        ):
+            raise subprocess.CalledProcessError(1, command)
+        return subprocess.CompletedProcess(command, returncode, "", "")
+
+    @property
+    def lock_commands(self) -> list[list[str]]:
+        """The ``uv lock`` commands run, with or without ``--check``."""
+        return [c for c in self.commands if c[1] == "lock"]
+
+
+@pytest.fixture
+def fake_uv(monkeypatch: MonkeyPatch) -> FakeUv:
+    """Record uv commands instead of running them."""
+    fake = FakeUv()
+    monkeypatch.setattr(subprocess, "run", fake)
+    return fake
+
+
+def test_apply_updates_current_lockfile(
+    basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
+) -> None:
+    """Test that an up-to-date uv.lock is checked first and updated last."""
+    Path("uv.lock").touch()
+
+    report = basic_bumper.run()
+
+    assert fake_uv.commands[0] == ["uv", "lock", "--check"]
+    assert fake_uv.commands[-1] == ["uv", "lock"]
+    assert len(fake_uv.commands) == len(report.planned) + 2
+    assert all(c[1] == "add" for c in fake_uv.commands[1:-1])
+    assert report.lock_status == "updated"
+
+    console = Console(record=True, width=120)
+    console.print(report.table())
+    assert "uv.lock updated" in console.export_text()
+
+
+def test_apply_skips_outdated_lockfile(
+    basic_bumper: bump.BumpMinimumDependencies,
+    fake_uv: FakeUv,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that uv.lock is not updated when it was already out of date."""
+    Path("uv.lock").touch()
+    fake_uv.lock_is_current = False
+
+    report = basic_bumper.run()
+
+    assert fake_uv.lock_commands == [["uv", "lock", "--check"]]
+    assert report.lock_status is None
+    assert "out of date" in caplog.text
+
+
+def test_apply_without_lockfile(
+    basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
+) -> None:
+    """Test that uv lock is not run when there is no uv.lock."""
+    report = basic_bumper.run()
+
+    assert not fake_uv.lock_commands
+    assert len(fake_uv.commands) == len(report.planned)
+    assert report.lock_status is None
+
+
+def test_apply_no_lock(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    fake_uv: FakeUv,
+) -> None:
+    """Test that no_lock leaves uv.lock alone."""
+    freezer.move_to("2026-01-01")
+    shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
+    (tmp_path / "uv.lock").touch()
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(drop_months=24, cooldown_months=21, no_lock=True)
+    )
+
+    report = bumper.run()
+
+    assert not fake_uv.lock_commands
+    assert report.lock_status is None
+
+
+def test_apply_lock_fails(
+    basic_bumper: bump.BumpMinimumDependencies,
+    fake_uv: FakeUv,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that a failed uv lock is reported without failing the updates."""
+    Path("uv.lock").touch()
+    fake_uv.lock_fails = True
+
+    report = basic_bumper.run()
+
+    assert fake_uv.commands[-1] == ["uv", "lock"]
+    assert report.lock_status == "failed"
+    assert not report.failed
+    assert "uv.lock was not" in caplog.text
+
+    console = Console(record=True, width=120)
+    console.print(report.table())
+    assert "uv.lock not updated" in console.export_text()
+
+
+def test_apply_every_update_fails(
+    basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
+) -> None:
+    """Test that uv lock is not run when no update was made."""
+    Path("uv.lock").touch()
+    fake_uv.add_fails = True
+
+    report = basic_bumper.run()
+
+    assert fake_uv.lock_commands == [["uv", "lock", "--check"]]
+    assert report.failed == report.planned
+    assert report.lock_status is None
+
+
+def test_apply_lock_dry_run(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    fake_uv: FakeUv,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Test that a dry run checks uv.lock and prints uv lock with --project."""
+    freezer.move_to("2026-01-01")
+    pyproject = tmp_path / "sub" / "pyproject.toml"
+    pyproject.parent.mkdir()
+    shutil.copy(BASIC_DATA / "pyproject.toml", pyproject)
+    (pyproject.parent / "uv.lock").touch()
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(
+            pyproject_file="sub/pyproject.toml",
+            drop_months=24,
+            cooldown_months=21,
+            dry_run=True,
+        )
+    )
+
+    report = bumper.run()
+
+    assert fake_uv.commands == [["uv", "lock", "--project=sub", "--check"]]
+    printed = capsys.readouterr().out.splitlines()
+    assert len(printed) == len(report.planned) + 1
+    assert printed[-1] == "uv lock --project=sub"
+    assert report.lock_status == "dry run"
+
+
+def test_apply_updates_workspace_lockfile(
+    basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv, tmp_path: Path
+) -> None:
+    """Test that a workspace member's updates lock the workspace root."""
+    root = tmp_path.parent / f"{tmp_path.name}-root"
+    root.mkdir()
+    (root / "uv.lock").touch()
+    fake_uv.workspace_dir = f"{root}\n"
+
+    report = basic_bumper.run()
+
+    assert basic_bumper.lockfile == root / "uv.lock"
+    assert fake_uv.commands[0] == ["uv", "lock", "--check"]
+    assert fake_uv.commands[-1] == ["uv", "lock"]
+    assert report.lock_status == "updated"
+
+
+def test_lockfile_in_workspace_root(tmp_path: Path) -> None:
+    """Test with real uv that a workspace member uses the root's uv.lock."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "root"\nversion = "0.1.0"\n'
+        '[tool.uv.workspace]\nmembers = ["packages/*"]\n'
+    )
+    member = tmp_path / "packages" / "a"
+    member.mkdir(parents=True)
+    (member / "pyproject.toml").write_text(
+        '[project]\nname = "a"\nversion = "0.1.0"\ndependencies = ["numpy>=1"]\n'
+    )
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(pyproject_file=member / "pyproject.toml")
+    )
+    assert bumper.lockfile.resolve() == (tmp_path / "uv.lock").resolve()
+
+
+def test_lockfile_without_project_table(tmp_path: Path) -> None:
+    """Test with real uv that the lockfile is next to pyproject.toml when uv
+    cannot find the workspace root.
+    """
+    pyproject = tmp_path / "pyproject.toml"
+    shutil.copy(
+        Path(__file__).parent / "data" / "no_project_table_24_21" / "pyproject.toml",
+        pyproject,
+    )
+    bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject))
+    assert bumper.lockfile == tmp_path / "uv.lock"
+
+
+@pytest.mark.network
+def test_lockfile_updated_with_uv(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    """Test with real uv that an up-to-date uv.lock stays up to date."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "example"\nversion = "0.1.0"\n'
+        'requires-python = ">=3.13"\ndependencies = ["packaging>=20"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    uv = bump._uv_executable()
+    subprocess.run([uv, "lock"], check=True)  # ruff:ignore[S603]
+
+    report = bump.BumpMinimumDependencies(Inputs()).run()
+
+    assert report.lock_status == "updated"
+    assert not report.failed
+    (planned,) = report.planned
+    subprocess.run([uv, "lock", "--check"], check=True)  # ruff:ignore[S603]
+    specifier = str(Requirement(planned.new_requirement).specifier)
+    assert f'specifier = "{specifier}"' in Path("uv.lock").read_text()
 
 
 @pytest.mark.parametrize(

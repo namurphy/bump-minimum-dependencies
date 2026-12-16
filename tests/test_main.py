@@ -1,6 +1,8 @@
 """Test the command line interface defined in main.py."""
 
 import shutil
+import subprocess
+import typing
 from pathlib import Path
 
 import click
@@ -118,6 +120,81 @@ def test_cli_dry_run_other_directory(
     assert (
         result.stdout.splitlines()[0] == "uv add --project=sub --frozen 'numpy>=1.26'"
     )
+
+
+@pytest.mark.parametrize("no_lock", [False, True])
+def test_cli_no_lock(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    no_lock: bool,  # ruff:ignore[FBT001]
+) -> None:
+    """Test that --no-lock keeps uv.lock from being checked or updated."""
+    freezer.move_to("2026-01-01")
+    shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
+    (tmp_path / "uv.lock").touch()
+    monkeypatch.chdir(tmp_path)
+    commands: list[list[str]] = []
+
+    def fake_run(
+        command: list[str],
+        **kwargs: typing.Any,  # ruff:ignore[ANN401,ARG001]
+    ) -> subprocess.CompletedProcess[str]:
+        if command[1:3] != ["workspace", "dir"]:
+            commands.append(command[1:])
+        return subprocess.CompletedProcess(command, 0, f"{tmp_path}\n", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    args = ["--only-package=numpy", "--dry-run"]
+
+    result = CliRunner().invoke(main, [*args, "--no-lock"] if no_lock else args)
+
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[0] == "uv add --frozen 'numpy>=1.26'"
+    if no_lock:
+        assert not commands
+        assert "uv lock" not in lines
+    else:
+        assert commands == [["lock", "--check"]]
+        assert lines[-1] == "uv lock"
+        assert "uv.lock not updated (dry run)" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("failing", "exit_code"),
+    [
+        pytest.param(None, 0, id="nothing fails"),
+        pytest.param("add", 1, id="uv add fails"),
+        pytest.param("lock", 1, id="uv lock fails"),
+    ],
+)
+def test_cli_exit_status(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    failing: str | None,
+    exit_code: int,
+) -> None:
+    """Test that the exit status is 1 when a uv add or uv lock command fails."""
+    freezer.move_to("2026-01-01")
+    shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
+    (tmp_path / "uv.lock").touch()
+    monkeypatch.chdir(tmp_path)
+
+    def fake_run(
+        command: list[str],
+        **kwargs: typing.Any,  # ruff:ignore[ANN401,ARG001]
+    ) -> subprocess.CompletedProcess[str]:
+        if command[1] == failing and "--check" not in command:
+            raise subprocess.CalledProcessError(1, command)
+        return subprocess.CompletedProcess(command, 0, f"{tmp_path}\n", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    result = CliRunner().invoke(main, ["--only-package=numpy"])
+
+    assert result.exit_code == exit_code, result.output
 
 
 def test_cli_pyproject_file_name(tmp_path: Path) -> None:
