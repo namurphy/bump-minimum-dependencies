@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from bump_minimum_dependencies.config import Window
 from bump_minimum_dependencies.inputs import Inputs
 from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS
 
@@ -79,3 +80,44 @@ def test_wheel_platforms() -> None:  # ruff:ignore[D103]
     assert Inputs(wheel_platform=["linux-aarch64"]).wheel_platforms == (
         "linux-aarch64",
     )
+
+
+def test_with_months() -> None:
+    """Test that a copy with other periods keeps the other inputs and today."""
+    inputs = Inputs(
+        drop_months=24,
+        cooldown_months=21,
+        skip_package=["numpy"],
+        category_windows={("group", None): Window(drop_months=12)},
+        today=dt.date(2026, 1, 1),
+    )
+    copy = inputs.with_months(12, 6)
+    assert (copy.drop_months, copy.cooldown_months) == (12, 6)
+    assert copy.today == dt.date(2026, 1, 1)
+    assert copy.drop_date == dt.date(2024, 12, 31)
+    assert copy.cooldown_date == dt.date(2025, 7, 2)
+    assert copy.skip_package == ("numpy",)
+    assert copy.category_windows == inputs.category_windows
+    assert copy == Inputs(
+        drop_months=12,
+        cooldown_months=6,
+        skip_package=["numpy"],
+        category_windows={("group", None): Window(drop_months=12)},
+        today=dt.date(2026, 1, 1),
+    )
+
+
+def test_category_window() -> None:
+    """Test that a named category's periods fall back to its kind's."""
+    inputs = Inputs(
+        category_windows={
+            ("group", None): Window(drop_months=12, cooldown_months=6),
+            ("group", "docs-build"): Window(cooldown_months=3),
+            ("extra", "test"): Window(drop_months=18),
+        }
+    )
+    assert inputs.category_window("group", "Docs_Build") == Window(12, 3)
+    assert inputs.category_window("group", "other") == Window(12, 6)
+    assert inputs.category_window("extra", "test") == Window(18, None)
+    assert inputs.category_window("extra", "other") == Window()
+    assert inputs.category_window("project", None) == Window()

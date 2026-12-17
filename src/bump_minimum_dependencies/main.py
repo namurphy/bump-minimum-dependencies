@@ -4,6 +4,7 @@ __all__ = ["main"]
 
 import datetime as dt
 import pathlib
+import tomllib
 from typing import Literal
 
 import click
@@ -11,15 +12,84 @@ from click.core import ParameterSource
 from rich.console import Console
 
 from bump_minimum_dependencies import bump
+from bump_minimum_dependencies.config import (
+    TOOL_TABLE,
+    ConfigError,
+    category_windows_from_table,
+    settings_from_table,
+)
 from bump_minimum_dependencies.inputs import (
     DEFAULT_COOLDOWN_MONTHS,
     DEFAULT_DROP_MONTHS,
     Inputs,
 )
-from bump_minimum_dependencies.logging import configure_logging
+from bump_minimum_dependencies.logging import configure_logging, logger
+from bump_minimum_dependencies.pyproject import PyProject
 from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
 
 HELP_WIDTH = 78
+
+_META_PREFIX = "bump_minimum_dependencies."
+
+
+def _read_tool_table(
+    ctx: click.Context, param: click.Parameter, value: object
+) -> object:
+    """
+    Set the defaults of the other options from the
+    ``[tool.bump-minimum-dependencies]`` table of ``--pyproject-file``.
+
+    This is the callback of both ``--no-config`` and ``--pyproject-file``,
+    which are eager, so that the defaults are set before the other options
+    are processed. The table is read by whichever of the two comes last,
+    since click processes eager options given on the command line first.
+    """
+    ctx.meta[f"{_META_PREFIX}{param.name}"] = value
+    no_config = ctx.meta.get(f"{_META_PREFIX}no_config")
+    pyproject_file = ctx.meta.get(f"{_META_PREFIX}pyproject_file")
+    if no_config is None or pyproject_file is None or no_config:
+        return value
+    try:
+        table = PyProject(pyproject_file).tool_settings
+        settings = settings_from_table(
+            table, command=ctx.command, ctx=ctx, pyproject_file=pyproject_file
+        )
+        windows = category_windows_from_table(table, pyproject_file=pyproject_file)
+    except ConfigError as exc:
+        raise click.ClickException(str(exc)) from exc
+    except (TypeError, tomllib.TOMLDecodeError) as exc:
+        msg = f"Cannot read {pyproject_file}: {exc}"
+        raise click.ClickException(msg) from exc
+    ctx.default_map = {**(ctx.default_map or {}), **settings}
+    ctx.meta[f"{_META_PREFIX}settings"] = settings
+    ctx.meta[f"{_META_PREFIX}category_windows"] = windows
+    return value
+
+
+def _warn_overridden_months(
+    ctx: click.Context, bumper: bump.BumpMinimumDependencies
+) -> None:
+    """
+    Warn when --drop-months or --cooldown-months is given on the command
+    line for a category whose period is set in the table, which wins.
+    """
+    for name in ("drop_months", "cooldown_months"):
+        if ctx.get_parameter_source(name) != ParameterSource.COMMANDLINE:
+            continue
+        option = name.replace("_", "-")
+        for category, value in bumper.categories_with_own_window(name):
+            logger.warning(
+                f"--{option}={ctx.params[name]} does not apply to "
+                f"{category.description}, which uses {option}={value} from "
+                f"[tool.{TOOL_TABLE}]."
+            )
+
+
+def _source_description(ctx: click.Context, name: str) -> str:
+    """Say where the value of an option came from, for error messages."""
+    if ctx.get_parameter_source(name) == ParameterSource.DEFAULT_MAP:
+        return f" (from [tool.{TOOL_TABLE}])"
+    return ""
 
 
 @click.command(
@@ -33,8 +103,19 @@ HELP_WIDTH = 78
     },
 )
 @click.option(
+    "--no-config",
+    default=False,
+    is_flag=True,
+    is_eager=True,
+    expose_value=False,
+    callback=_read_tool_table,
+    help=f"Ignore the [tool.{TOOL_TABLE}] table in pyproject.toml.",
+)
+@click.option(
     "--pyproject-file",
     default="pyproject.toml",
+    is_eager=True,
+    callback=_read_tool_table,
     type=click.Path(
         exists=True,
         file_okay=True,
@@ -266,21 +347,37 @@ def main(  # ruff:ignore[PLR0913]
 
     "Groups" refers to dependency groups while "extras" refers to
     categories of optional dependencies.
+
+    Options can also be set in the [tool.bump-minimum-dependencies] table
+    of pyproject.toml, with keys named like the options without their
+    leading dashes (such as `drop-months = 36` or `skip-package =
+    ["numpy"]`), except --pyproject-file and --dry-run. Options given on
+    the command line take precedence over the table, and a list given on
+    the command line replaces the table's list. The table can also set
+    drop-months and cooldown-months for all dependency groups or extras,
+    or for one of them, which then take precedence over the command line.
     """
     configure_logging(verbosity)
+    if settings := ctx.meta.get(f"{_META_PREFIX}settings"):
+        logger.info(
+            f"Settings from [tool.{TOOL_TABLE}] in {pyproject_file}: "
+            + ", ".join(f"{name}={value!r}" for name, value in settings.items())
+        )
 
     if free_threaded and not require_wheels:
         msg = "--free-threaded needs --require-wheels."
         raise click.ClickException(msg)
 
     if cooldown_months > drop_months:
-        cooldown_months_was_provided: bool = (
-            ctx.get_parameter_source("cooldown_months") == ParameterSource.COMMANDLINE
-        )
+        cooldown_months_was_provided: bool = ctx.get_parameter_source(
+            "cooldown_months"
+        ) in {ParameterSource.COMMANDLINE, ParameterSource.DEFAULT_MAP}
         if cooldown_months_was_provided:
             msg = (
-                f"--cooldown-months={cooldown_months} cannot "
-                f"exceed --drop-months={drop_months}."
+                f"--cooldown-months={cooldown_months}"
+                f"{_source_description(ctx, 'cooldown_months')} cannot exceed "
+                f"--drop-months={drop_months}"
+                f"{_source_description(ctx, 'drop_months')}."
             )
             raise click.ClickException(msg)
         cooldown_months = min(cooldown_months, drop_months)
@@ -305,6 +402,7 @@ def main(  # ruff:ignore[PLR0913]
         require_wheels=require_wheels,
         wheel_platform=wheel_platform,
         free_threaded=free_threaded,
+        category_windows=ctx.meta.get(f"{_META_PREFIX}category_windows"),
         today=None if today is None else today.date(),
     )
 
@@ -312,6 +410,8 @@ def main(  # ruff:ignore[PLR0913]
         bump_minimum_dependencies = bump.BumpMinimumDependencies(inputs=inputs)
     except (FileNotFoundError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
+
+    _warn_overridden_months(ctx, bump_minimum_dependencies)
 
     report = bump_minimum_dependencies.run()
 

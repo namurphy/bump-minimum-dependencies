@@ -20,6 +20,7 @@ from packaging.version import Version
 from rich.console import Console
 
 from bump_minimum_dependencies import bump, utils
+from bump_minimum_dependencies.config import Window
 from bump_minimum_dependencies.inputs import Inputs
 from bump_minimum_dependencies.logging import logger
 from bump_minimum_dependencies.pypi import PyPIClient
@@ -1406,6 +1407,18 @@ skip = ["numpy>1.21", "plasmapy>=0.3.1"]
 update = ["numpy>1.21", "plasmapy>=0.3.1"]
 """
 
+CATEGORY_WINDOWS_PYPROJECT = """\
+[project]
+name = "example"
+dependencies = ["numpy>=1.22.4"]
+optional-dependencies.other = ["numpy>=1.22.4"]
+optional-dependencies.test = ["numpy>=1.22.4"]
+
+[dependency-groups]
+dev = ["numpy>=1.22.4"]
+Docs = ["numpy>=1.22.4"]
+"""
+
 UV_SOURCES_PYPROJECT = """\
 [project]
 name = "example"
@@ -1525,6 +1538,31 @@ AstroPy = { index = "custom" }
             },
             {("group update", "numpy>=2.5"), ("extra update", "numpy>=2.5")},
             id="only package",
+        ),
+        pytest.param(
+            CATEGORY_WINDOWS_PYPROJECT,
+            "2026-01-01",
+            {
+                "drop_months": 24,
+                "cooldown_months": 21,
+                "category_windows": {
+                    ("group", None): Window(drop_months=12),
+                    ("group", "docs"): Window(drop_months=6, cooldown_months=3),
+                    ("extra", "test"): Window(cooldown_months=6),
+                },
+            },
+            {
+                # 24 and 21 months
+                ("project", "numpy>=1.26"),
+                ("extra other", "numpy>=1.26"),
+                # 12 months, with the cooldown shortened from 21 to 12 months
+                ("group dev", "numpy>=2.2"),
+                # 6 and 3 months
+                ("group Docs", "numpy>=2.3"),
+                # 24 and 6 months
+                ("extra test", "numpy>=2"),
+            },
+            id="category windows",
         ),
         pytest.param(
             UV_SOURCES_PYPROJECT,
@@ -2141,3 +2179,64 @@ def test_bump_markers_multiple_entries_logged(
         "least one with an environment marker, so it is unclear which one uv "
         "add would replace."
     ) in caplog.messages
+
+
+def test_inputs_for_categories(tmp_path: Path) -> None:
+    """
+    Test that each category gets the periods set for it, and that a
+    cooldown taken from a less specific setting is shortened to the
+    drop period.
+    """
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text(CATEGORY_WINDOWS_PYPROJECT)
+    inputs = Inputs(
+        pyproject_file=pyproject_file,
+        drop_months=24,
+        cooldown_months=21,
+        category_windows={
+            ("group", None): Window(cooldown_months=9),
+            ("group", "docs"): Window(drop_months=6),
+        },
+        today=dt.date(2026, 1, 1),
+    )
+    bumper = bump.BumpMinimumDependencies(inputs)
+
+    assert bumper.inputs_for(bump.Category()) is inputs
+    assert bumper.inputs_for(bump.Category("extra", "test")) is inputs
+    dev = bumper.inputs_for(bump.Category("group", "dev"))
+    assert (dev.drop_months, dev.cooldown_months) == (24, 9)
+    assert dev.today == inputs.today
+    docs = bumper.inputs_for(bump.Category("group", "Docs"))
+    assert (docs.drop_months, docs.cooldown_months) == (6, 6)
+    assert bumper.categories_with_own_window("drop_months") == [
+        (bump.Category("group", "Docs"), 6)
+    ]
+    assert bumper.categories_with_own_window("cooldown_months") == [
+        (bump.Category("group", "Docs"), 9),
+        (bump.Category("group", "dev"), 9),
+    ]
+
+
+def test_undefined_category_window(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that periods set for an undefined category are ignored with a warning."""
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text(CATEGORY_WINDOWS_PYPROJECT)
+    bump.BumpMinimumDependencies(
+        Inputs(
+            pyproject_file=pyproject_file,
+            category_windows={
+                ("extra", "missing"): Window(drop_months=6),
+                ("group", "docs"): Window(drop_months=6),
+            },
+        )
+    )
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings == [
+        (
+            "[tool.bump-minimum-dependencies.extras.missing] sets periods for "
+            "optional dependencies category 'missing', which is not defined in "
+            f"{pyproject_file}. Ignoring it."
+        )
+    ]

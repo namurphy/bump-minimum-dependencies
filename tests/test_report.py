@@ -1,5 +1,6 @@
 """Test the summary table."""
 
+import datetime as dt
 from pathlib import Path
 
 import pytest
@@ -248,3 +249,19 @@ def test_table_wheels_column_no_release_has_any() -> None:
         and "no release has any for linux-x86_64, macos-arm64" in line
         for line in lines
     )
+
+
+def test_table_category_dates() -> None:
+    """Test that the caption gives the dates of categories with their own periods."""
+    numpy = bump.PlannedBump(
+        Requirement("numpy>=1.22"), "numpy>=2", bump.Category("group", "docs")
+    )
+    report = bump.BumpReport(
+        planned=(numpy,),
+        category_dates=(("group docs", dt.date(2025, 7, 2), dt.date(2025, 10, 1)),),
+    )
+    # The caption wraps at the width of the table.
+    assert "group docs: drop date 2025-07-02, cooldown date 2025-10-01" in " ".join(
+        _table_text(report).split()
+    )
+    assert "drop date" not in _table_text(bump.BumpReport(planned=(numpy,)))

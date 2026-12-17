@@ -40,6 +40,7 @@ from rich.table import Table
 from uv import find_uv_bin
 
 from bump_minimum_dependencies import utils
+from bump_minimum_dependencies.config import TOOL_TABLE
 from bump_minimum_dependencies.inputs import Inputs
 from bump_minimum_dependencies.logging import log_uv_command, logger, package_prefix
 from bump_minimum_dependencies.pypi import PyPIClient
@@ -1308,6 +1309,11 @@ class BumpReport:
         The requirements that were not updated because no new
         requirement could be found for them. They don't make the run
         fail.
+
+    category_dates : tuple of tuples, optional
+        The label, drop date and cooldown date of each category whose
+        drop or cooldown period was set apart from the others in the
+        ``[tool.bump-minimum-dependencies]`` table.
     """
 
     planned: tuple[PlannedBump, ...] = ()
@@ -1316,6 +1322,7 @@ class BumpReport:
     lock_status: LockStatus | None = None
     failure_reasons: Mapping[PlannedBump, str] = dataclasses.field(default_factory=dict)
     skipped: tuple[SkippedRequirement, ...] = ()
+    category_dates: tuple[tuple[str, dt.date, dt.date], ...] = ()
 
     @property
     def succeeded(self) -> bool:
@@ -1457,19 +1464,28 @@ class BumpReport:
             Pure-Python packages are marked as not needing wheels.
             The status of a failed update with a reason, or of a skipped
             requirement, refers to a numbered note in the caption that
-            gives the reason.
+            gives the reason. The caption also gives the drop and
+            cooldown dates of each category whose periods differ from
+            the others.
         """
         title = "Planned updates (dry run)" if self.dry_run else "Updates"
         rows = self._rows()
         notes, note_numbers = self._notes(rows)
         caption_lines = [escape(f"({number}) {note}") for note, number in notes.items()]
+        caption_lines += [
+            escape(
+                f"{label}: drop date {drop_date.isoformat()}, "
+                f"cooldown date {cooldown_date.isoformat()}"
+            )
+            for label, drop_date, cooldown_date in self.category_dates
+        ]
         lock_caption = _LOCK_CAPTIONS.get(self.lock_status)
         if lock_caption is not None:
             caption_lines.append(lock_caption)
         table = Table(
             title=title,
             caption="\n".join(caption_lines) or None,
-            caption_justify="left" if note_numbers else "center",
+            caption_justify="left" if note_numbers or self.category_dates else "center",
         )
         show_wheels = any(p.missing_wheels is not None for p in self.planned)
         columns = ["Category", "Package", "Old", "New"]
@@ -1581,6 +1597,8 @@ class BumpMinimumDependencies:
         self.skipped: list[SkippedRequirement] = []
         """The requirements skipped while planning, with the reasons."""
 
+        self._category_inputs: dict[Category, Inputs] = {}
+
         if inputs.pyproject_file.name != "pyproject.toml":
             msg = (
                 f"Cannot update {inputs.pyproject_file}: uv add can only "
@@ -1610,6 +1628,7 @@ class BumpMinimumDependencies:
 
         logger.info(first_message)
         logger.info(second_message)
+        self._warn_undefined_windows()
 
     def _lowest_python(self) -> tuple[int, int] | None:
         """
@@ -2190,6 +2209,102 @@ class BumpMinimumDependencies:
             for planned in self._plan_requirements(requirements, inputs)
         ]
 
+    def _warn_undefined_windows(self) -> None:
+        """
+        Warn about periods set in the table for a dependency group or
+        extra that ``pyproject.toml`` does not define.
+        """
+        defined = {
+            "group": {
+                canonicalize_name(n) for n in self.pyproject.dependency_group_names
+            },
+            "extra": {
+                canonicalize_name(n) for n in self.pyproject.optional_category_names
+            },
+        }
+        tables = {"group": "groups", "extra": "extras"}
+        for (kind, name), _ in self.inputs.category_windows:
+            if name is not None and name not in defined.get(kind, set()):
+                logger.warning(
+                    f"[tool.{TOOL_TABLE}.{tables[kind]}.{name}] sets periods for "
+                    f"{Category(kind, name).description}, which is not defined "
+                    f"in {self.pyproject_file}. Ignoring it."
+                )
+
+    def inputs_for(self, category: Category) -> Inputs:
+        """
+        Get the inputs to plan the updates to a category with.
+
+        Parameters
+        ----------
+        category : `Category`
+            The category.
+
+        Returns
+        -------
+        `~bump_minimum_dependencies.inputs.Inputs`
+            `inputs`, with the drop and cooldown periods set for the
+            category in the ``[tool.bump-minimum-dependencies]`` table, if
+            any (see `~bump_minimum_dependencies.inputs.Inputs.category_window`).
+            Periods not set for it come from `inputs`. A cooldown period
+            longer than the drop period is shortened to it, since it can
+            only come from a less specific setting.
+        """
+        if category in self._category_inputs:
+            return self._category_inputs[category]
+        inputs = self.inputs
+        if category.kind != "project":
+            window = self.inputs.category_window(category.kind, category.name)
+            drop_months = (
+                self.inputs.drop_months
+                if window.drop_months is None
+                else window.drop_months
+            )
+            cooldown_months = (
+                self.inputs.cooldown_months
+                if window.cooldown_months is None
+                else window.cooldown_months
+            )
+            if cooldown_months > drop_months:
+                logger.info(
+                    f"Shortening the cooldown period for {category.description} "
+                    f"from {cooldown_months} to its drop period of "
+                    f"{drop_months} months."
+                )
+                cooldown_months = drop_months
+            if (drop_months, cooldown_months) != (
+                self.inputs.drop_months,
+                self.inputs.cooldown_months,
+            ):
+                inputs = self.inputs.with_months(drop_months, cooldown_months)
+        self._category_inputs[category] = inputs
+        return inputs
+
+    def categories_with_own_window(self, field: str) -> list[tuple[Category, float]]:
+        """
+        Get the categories to update whose drop or cooldown period is
+        set in the ``[tool.bump-minimum-dependencies]`` table.
+
+        Parameters
+        ----------
+        field : {"drop_months", "cooldown_months"}
+            The period.
+
+        Returns
+        -------
+        list of tuple of `Category` and float
+            The categories, each with the value set for it.
+        """
+        categories: list[tuple[Category, float]] = []
+        for category in self.categories_to_update:
+            if category.kind == "project":
+                continue
+            window = self.inputs.category_window(category.kind, category.name)
+            value = getattr(window, field)
+            if value is not None:
+                categories.append((category, value))
+        return categories
+
     def plan_category(self, category: Category) -> list[PlannedBump]:
         """
         Plan the updates to one category of dependencies.
@@ -2205,6 +2320,12 @@ class BumpMinimumDependencies:
             The planned updates.
         """
         logger.info(f"Planning updates for {category.description}.")
+        inputs = self.inputs_for(category)
+        if inputs is not self.inputs:
+            logger.info(
+                f"Dropping minor releases made before {inputs.drop_date} with a "
+                f"cooldown date of {inputs.cooldown_date} for {category.description}."
+            )
         dynamic = self.pyproject.project.get("dynamic", [])
         if category.kind == "project" and "dependencies" in dynamic:
             logger.info(
@@ -2213,7 +2334,7 @@ class BumpMinimumDependencies:
             )
         planned = self._plan_requirements(
             self._requirements_for(category),
-            self.inputs,
+            inputs,
             category=category,
             entry_counts=self.pyproject.requirement_counts(
                 category.kind, category.name
@@ -2533,4 +2654,9 @@ class BumpMinimumDependencies:
             dry_run=self.inputs.dry_run,
             lock_status=lock_status,
             skipped=tuple(self.skipped),
+            category_dates=tuple(
+                (category.label, inputs.drop_date, inputs.cooldown_date)
+                for category in self.categories_to_update
+                if (inputs := self.inputs_for(category)) is not self.inputs
+            ),
         )

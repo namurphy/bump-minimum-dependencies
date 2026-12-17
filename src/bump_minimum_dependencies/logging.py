@@ -4,6 +4,7 @@ __all__ = ["configure_logging", "log_uv_command", "logger", "package_prefix"]
 
 import logging
 
+from rich.console import Console
 from rich.highlighter import ReprHighlighter
 from rich.logging import RichHandler
 from rich.text import Text
@@ -33,7 +34,7 @@ class _Highlighter(ReprHighlighter):
 
 def configure_logging(verbosity: str | int = "WARNING") -> None:
     """
-    Send log messages to the terminal using rich.
+    Send log messages to standard error using rich.
 
     This is called by the command line tool. Importing the package does
     not configure logging, so applications that use the package keep
@@ -49,6 +50,8 @@ def configure_logging(verbosity: str | int = "WARNING") -> None:
         return
     logger.addHandler(
         RichHandler(
+            # Keep standard output for the uv commands printed by --dry-run.
+            console=Console(stderr=True),
             rich_tracebacks=False,
             show_time=False,
             show_path=False,

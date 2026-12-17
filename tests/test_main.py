@@ -408,3 +408,270 @@ def test_readme_usage_matches_help() -> None:
         "between <!-- usage-start --> and <!-- usage-end --> with the output "
         "of `bump-minimum-dependencies --help`."
     )
+
+
+def _basic_with_table(tmp_path: Path, table: str) -> Path:
+    """Copy the basic pyproject.toml into tmp_path, adding a tool table."""
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(
+        (BASIC_DATA / "pyproject.toml").read_text()
+        + "\n[tool.bump-minimum-dependencies]\n"
+        + table
+    )
+    return pyproject
+
+
+NUMPY_ONLY = 'only-package = ["numpy"]\nno-groups = true\nno-extras = true\n'
+
+
+@pytest.mark.parametrize(
+    ("table", "args", "expected"),
+    [
+        pytest.param("", [], "uv add --frozen 'numpy>=1.26'\n", id="no table settings"),
+        pytest.param(
+            "drop-months = 12\ncooldown-months = 6\n",
+            [],
+            "uv add --frozen 'numpy>=2.3'\n",
+            id="months from table",
+        ),
+        pytest.param(
+            "drop-months = 12\ncooldown-months = 6\n",
+            ["--drop-months=24"],
+            "uv add --frozen 'numpy>=2'\n",
+            id="command line overrides table",
+        ),
+        pytest.param(
+            "drop-months = 12\ncooldown-months = 6\n",
+            ["--no-config", "--only-package=numpy", "--no-groups", "--no-extras"],
+            "uv add --frozen 'numpy>=1.26'\n",
+            id="no-config",
+        ),
+        pytest.param(
+            "drop-months = 12\ncooldown-months = 6\n",
+            [
+                "--pyproject-file=pyproject.toml",
+                "--no-config",
+                "--only-package=numpy",
+                "--no-groups",
+                "--no-extras",
+            ],
+            "uv add --frozen 'numpy>=1.26'\n",
+            id="no-config after pyproject-file",
+        ),
+        pytest.param(
+            "",
+            ["--only-package=requests"],
+            "uv add --frozen 'requests>=2.31'\n",
+            id="command line list replaces table list",
+        ),
+    ],
+)
+def test_cli_tool_table(  # ruff:ignore[PLR0913]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    table: str,
+    args: list[str],
+    expected: str,
+) -> None:
+    """Test that the tool table sets defaults for the command line options."""
+    freezer.move_to("2026-01-01")
+    _basic_with_table(tmp_path, NUMPY_ONLY + table)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", *args])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == expected
+
+
+def test_cli_tool_table_logs_settings(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that the settings from the table are logged at INFO level."""
+    freezer.move_to("2026-01-01")
+    _basic_with_table(tmp_path, NUMPY_ONLY + 'verbosity = "INFO"\n')
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert (
+        "Settings from [tool.bump-minimum-dependencies] in pyproject.toml: "
+        "only_package=['numpy'], no_groups=True, no_extras=True, verbosity='INFO'"
+    ) in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("table", "message"),
+    [
+        (
+            "drop-mnths = 12\n",
+            (
+                "Error: [tool.bump-minimum-dependencies] in pyproject.toml: "
+                "Unknown setting 'drop-mnths'. Did you mean 'drop-months'?"
+            ),
+        ),
+        (
+            "dry-run = true\n",
+            "'dry-run' can only be given on the command line.",
+        ),
+        (
+            "drop-months = 12\ncooldown-months = 18\n",
+            (
+                "Error: --cooldown-months=18.0 (from [tool.bump-minimum-dependencies]) "
+                "cannot exceed --drop-months=12.0 "
+                "(from [tool.bump-minimum-dependencies])."
+            ),
+        ),
+        ("drop-months = 12\ndrop-months = 13\n", "Error: Cannot read pyproject.toml:"),
+    ],
+)
+def test_cli_tool_table_errors(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    table: str,
+    message: str,
+) -> None:
+    """Test that errors in the tool table are reported without a traceback."""
+    _basic_with_table(tmp_path, table)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run"])
+    assert result.exit_code == 1
+    assert message in result.stderr
+    assert "Traceback" not in result.output
+
+
+def test_cli_cooldown_from_command_line_exceeds_table_drop(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Test that the error says which value came from the table."""
+    _basic_with_table(tmp_path, "drop-months = 12\n")
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", "--cooldown-months=18"])
+    assert result.exit_code == 1
+    assert (
+        "Error: --cooldown-months=18.0 cannot exceed --drop-months=12.0 "
+        "(from [tool.bump-minimum-dependencies])." in result.stderr
+    )
+
+
+def test_cli_tool_table_clamps_default_cooldown(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    """Test that a drop period from the table shortens the default cooldown."""
+    freezer.move_to("2026-01-01")
+    _basic_with_table(tmp_path, NUMPY_ONLY + "drop-months = 12\n")
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run"])
+    assert result.exit_code == 0, result.output
+
+
+CATEGORY_WINDOWS_TABLE = """\
+only-package = ["numpy"]
+
+[tool.bump-minimum-dependencies.groups]
+drop-months = 12
+
+[tool.bump-minimum-dependencies.extras.group]
+drop-months = 6
+cooldown-months = 3
+"""
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        pytest.param(
+            [],
+            "uv add --frozen 'numpy>=1.26'\n"
+            "uv add --frozen --group=group 'numpy>=2.2'\n"
+            "uv add --frozen --optional=group 'numpy>=2.3'\n",
+            id="table",
+        ),
+        pytest.param(
+            ["--drop-months=30"],
+            "uv add --frozen 'numpy>=1.26'\n"
+            "uv add --frozen --group=group 'numpy>=2.2'\n"
+            "uv add --frozen --optional=group 'numpy>=2.3'\n",
+            id="table wins over command line",
+        ),
+        pytest.param(
+            ["--no-config", "--only-package=numpy"],
+            "uv add --frozen 'numpy>=1.26'\n"
+            "uv add --frozen --group=group 'numpy>=1.26'\n"
+            "uv add --frozen --optional=group 'numpy>=1.26'\n",
+            id="no-config",
+        ),
+    ],
+)
+def test_cli_category_windows(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    args: list[str],
+    expected: str,
+) -> None:
+    """Test that groups and extras use the periods set for them in the table."""
+    freezer.move_to("2026-01-01")
+    _basic_with_table(tmp_path, CATEGORY_WINDOWS_TABLE)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", *args])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == expected
+    if "--no-config" in args:
+        assert "drop date" not in result.stderr
+    else:
+        stderr = " ".join(result.stderr.split())
+        assert "group group: drop date 2024-12-31, cooldown date 2024-12-31" in stderr
+        assert "extra group: drop date 2025-07-02, cooldown date 2025-10-01" in stderr
+
+
+def test_cli_warns_when_table_overrides_command_line(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    Test the warning when --drop-months or --cooldown-months does not
+    apply to a category with its own period in the table.
+    """
+    freezer.move_to("2026-01-01")
+    _basic_with_table(tmp_path, CATEGORY_WINDOWS_TABLE)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(
+        main, ["--dry-run", "--drop-months=30", "--cooldown-months=21"]
+    )
+    assert result.exit_code == 0, result.output
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings == [
+        (
+            "--drop-months=30.0 does not apply to dependency group 'group', which "
+            "uses drop-months=12 from [tool.bump-minimum-dependencies]."
+        ),
+        (
+            "--drop-months=30.0 does not apply to optional dependencies category "
+            "'group', which uses drop-months=6 from [tool.bump-minimum-dependencies]."
+        ),
+        (
+            "--cooldown-months=21.0 does not apply to optional dependencies category "
+            "'group', which uses cooldown-months=3 from "
+            "[tool.bump-minimum-dependencies]."
+        ),
+    ]
+
+
+def test_cli_category_window_error(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    """Test that an error in a category subtable is reported without a traceback."""
+    _basic_with_table(
+        tmp_path, "[tool.bump-minimum-dependencies.groups]\ndrop-mnths = 1\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run"])
+    assert result.exit_code == 1
+    assert result.stderr == (
+        "Error: [tool.bump-minimum-dependencies] in pyproject.toml: Unknown "
+        "setting 'drop-mnths' in groups. Did you mean 'drop-months'?\n"
+    )

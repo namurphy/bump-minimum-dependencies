@@ -12,11 +12,13 @@ __all__ = [
 import dataclasses
 import functools
 import math
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
 from packaging.utils import canonicalize_name
 
+from bump_minimum_dependencies.config import CategoryKey, Window
 from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS
 
 DEFAULT_DROP_MONTHS = 24
@@ -44,6 +46,13 @@ class Inputs:
 
     ``today`` sets the date from which the drop and cooldown dates are
     counted, instead of today's date in UTC; it is stored as ``_today``.
+
+    ``category_windows`` maps a category kind (``"group"`` or
+    ``"extra"``) and normalized name, or `None` for every category of
+    that kind, to the drop and cooldown periods set for it in the
+    ``[tool.bump-minimum-dependencies]`` table (see
+    `~bump_minimum_dependencies.config.category_windows_from_table`). It
+    is stored as a tuple of pairs, and read with `category_window`.
     """
 
     pyproject_file: Path
@@ -65,6 +74,7 @@ class Inputs:
     wheel_platform: tuple[str, ...]
     free_threaded: bool
     verbosity: _VerbosityLiteral
+    category_windows: tuple[tuple[CategoryKey, Window], ...]
     _today: dt.date | None
 
     def __init__(  # ruff:ignore[PLR0913]
@@ -89,6 +99,7 @@ class Inputs:
         wheel_platform: tuple[str, ...] | list[str] = (),
         free_threaded: bool = False,
         verbosity: _VerbosityLiteral = "WARNING",
+        category_windows: Mapping[CategoryKey, Window] | None = None,
         today: dt.date | None = None,
     ) -> None:
         values = {
@@ -111,6 +122,7 @@ class Inputs:
             "wheel_platform": tuple(wheel_platform),
             "free_threaded": free_threaded,
             "verbosity": verbosity,
+            "category_windows": tuple((category_windows or {}).items()),
             "_today": today,
         }
         # The dataclass is frozen, so attributes are set this way once.
@@ -169,6 +181,78 @@ class Inputs:
         `~bump_minimum_dependencies.wheels.DEFAULT_PLATFORMS`.
         """
         return self.wheel_platform or DEFAULT_PLATFORMS
+
+    def category_window(self, kind: str, name: str | None) -> Window:
+        """
+        Get the drop and cooldown periods set for a category.
+
+        Parameters
+        ----------
+        kind : {"project", "group", "extra"}
+            The kind of category.
+
+        name : str, optional
+            The name of the dependency group or extra.
+
+        Returns
+        -------
+        `~bump_minimum_dependencies.config.Window`
+            The periods set for the named category, with those not set
+            for it taken from the ones set for every category of its
+            kind. Values set for neither are `None`.
+
+        Examples
+        --------
+        >>> inputs = Inputs(
+        ...     category_windows={
+        ...         ("group", None): Window(drop_months=12, cooldown_months=6),
+        ...         ("group", "docs"): Window(drop_months=6),
+        ...     }
+        ... )
+        >>> inputs.category_window("group", "Docs")
+        Window(drop_months=6, cooldown_months=6)
+        >>> inputs.category_window("extra", "test")
+        Window(drop_months=None, cooldown_months=None)
+        """
+        windows = dict(self.category_windows)
+        named = (
+            windows.get((kind, canonicalize_name(name)), Window())
+            if name is not None
+            else Window()
+        )
+        return named | windows.get((kind, None), Window())
+
+    def with_months(self, drop_months: float, cooldown_months: float) -> "Inputs":
+        """
+        Get a copy of these inputs with other drop and cooldown periods.
+
+        Parameters
+        ----------
+        drop_months : float
+            The new value of ``drop_months``.
+
+        cooldown_months : float
+            The new value of ``cooldown_months``.
+
+        Returns
+        -------
+        `Inputs`
+            A copy, counting from the same ``today``.
+
+        Examples
+        --------
+        >>> import datetime as dt
+        >>> inputs = Inputs(today=dt.date(2026, 1, 1))
+        >>> inputs.with_months(12, 6).drop_date
+        datetime.date(2024, 12, 31)
+        """
+        values = {
+            field.name: getattr(self, field.name) for field in dataclasses.fields(self)
+        }
+        values["today"] = values.pop("_today")
+        values["category_windows"] = dict(self.category_windows)
+        values.update(drop_months=drop_months, cooldown_months=cooldown_months)
+        return Inputs(**values)
 
     @functools.cached_property
     def today(self) -> dt.date:

@@ -81,3 +81,22 @@ def test_requirement_counts(tmp_path: Path) -> None:
     assert pyproject.requirement_counts("extra", "docs") == {"sphinx": 2}
     assert pyproject.requirement_counts("group", "dev") == {"pytest": 1}
     assert pyproject.requirement_counts("group", "missing") == {}
+
+
+def test_tool_settings(tmp_path: Path) -> None:  # ruff:ignore[D103]
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text(
+        '[project]\nname = "a"\n\n[tool.bump-minimum-dependencies]\ndrop-months = 36\n'
+    )
+    assert PyProject(pyproject_file).tool_settings == {"drop-months": 36}
+
+
+def test_tool_settings_missing(simple_pyproject: PyProject) -> None:  # ruff:ignore[D103]
+    assert simple_pyproject.tool_settings == {}
+
+
+def test_tool_settings_not_a_table(tmp_path: Path) -> None:  # ruff:ignore[D103]
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text('[tool]\nbump-minimum-dependencies = "yes"\n')
+    with pytest.raises(TypeError, match="must be a table"):
+        _ = PyProject(pyproject_file).tool_settings

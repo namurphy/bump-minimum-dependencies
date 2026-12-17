@@ -16,7 +16,10 @@ def test_import_does_not_configure_root_logger() -> None:
 
 
 def test_configure_logging(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Test that configure_logging sets the level and adds one handler."""
+    """
+    Test that configure_logging sets the level and adds one handler,
+    which writes to standard error.
+    """
     logger = bmd_logging.logger
     monkeypatch.setattr(logger, "handlers", [])
     monkeypatch.setattr(logger, "level", logger.level)
@@ -28,6 +31,7 @@ def test_configure_logging(monkeypatch: pytest.MonkeyPatch) -> None:
     rich_handlers = [h for h in logger.handlers if isinstance(h, RichHandler)]
     assert len(rich_handlers) == 1
     assert not rich_handlers[0].markup
+    assert rich_handlers[0].console.stderr
 
 
 def test_messages_are_plain_text(caplog: pytest.LogCaptureFixture) -> None:

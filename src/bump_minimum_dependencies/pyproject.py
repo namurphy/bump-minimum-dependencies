@@ -145,6 +145,23 @@ class PyProject:
                 counts[canonicalize_name(Requirement(entry).name)] += 1
         return counts
 
+    @property
+    def tool_settings(self) -> dict[str, Any]:
+        """
+        The ``[tool.bump-minimum-dependencies]`` table, or an empty
+        dict if there is none.
+
+        Raises
+        ------
+        TypeError
+            If ``tool.bump-minimum-dependencies`` is not a table.
+        """
+        settings = self.pyproject.get("tool", {}).get("bump-minimum-dependencies", {})
+        if not isinstance(settings, dict):
+            msg = "tool.bump-minimum-dependencies in pyproject.toml must be a table."
+            raise TypeError(msg)
+        return settings
+
     @functools.cached_property
     def uv_source_names(self) -> frozenset[NormalizedName]:
         """
