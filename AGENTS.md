@@ -124,3 +124,5 @@ To compare runs before and after a change to the code without the date also chan
 - Pre-commit hooks (run by prek) include `pyproject-fmt`, `uv-lock`, `mdformat`, `codespell`, and `typos`, so edits to `pyproject.toml` or Markdown may be reformatted automatically.
 - In this file, put each sentence on its own line, so that pull requests that change different sentences of a paragraph don't conflict.
   mdformat keeps these line breaks.
+- Update `CHANGELOG.md` in pull requests that change the API (such as command line options or `[tool.bump-minimum-dependencies]` settings) or make other major changes that end users would care about, but not for minor changes.
+  Add a succinct bullet point to the section for the upcoming release.
