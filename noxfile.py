@@ -345,7 +345,7 @@ def _bump_project(session: nox.Session, path: Path) -> None:
 
     args = list(session.posargs)
     if not any(arg.startswith("--verbosity") for arg in args):
-        args.append("--verbosity=INFO")
+        args.append("--verbosity=info")
 
     # nox points UV_PYTHON and UV_PROJECT_ENVIRONMENT at this session's
     # virtual environment, which would make `uv add` use its Python even

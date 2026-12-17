@@ -31,6 +31,16 @@ HELP_WIDTH = 78
 
 _META_PREFIX = "bump_minimum_dependencies."
 
+# The --verbosity choices, which are lower case, and the logging levels
+# that they stand for.
+_LOGGING_LEVELS: dict[str, Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]] = {
+    "debug": "DEBUG",
+    "info": "INFO",
+    "warning": "WARNING",
+    "error": "ERROR",
+    "critical": "CRITICAL",
+}
+
 
 def _read_tool_table(
     ctx: click.Context, param: click.Parameter, value: object
@@ -281,10 +291,8 @@ def _source_description(ctx: click.Context, name: str) -> str:
 )
 @click.option(
     "--verbosity",
-    default="WARNING",
-    type=click.Choice(
-        ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
-    ),
+    default="warning",
+    type=click.Choice(list(_LOGGING_LEVELS)),
     help="Logging verbosity level.",
 )
 @click.version_option(package_name="bump_minimum_dependencies")
@@ -311,7 +319,7 @@ def main(  # ruff:ignore[PLR0913]
     wheel_platform: tuple[str, ...] | list[str],
     free_threaded: bool,
     today: dt.datetime | None,
-    verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+    verbosity: Literal["debug", "info", "warning", "error", "critical"],
 ) -> None:
     """
     Bump minimum versions of dependencies in pyproject.toml.
@@ -357,7 +365,8 @@ def main(  # ruff:ignore[PLR0913]
     drop-months and cooldown-months for all dependency groups or extras,
     or for one of them, which then take precedence over the command line.
     """
-    configure_logging(verbosity)
+    level = _LOGGING_LEVELS[verbosity]
+    configure_logging(level)
     if settings := ctx.meta.get(f"{_META_PREFIX}settings"):
         logger.info(
             f"Settings from [tool.{TOOL_TABLE}] in {pyproject_file}: "
@@ -395,7 +404,7 @@ def main(  # ruff:ignore[PLR0913]
         skip_extra=skip_extra,
         skip_group=skip_group,
         skip_package=skip_package,
-        verbosity=verbosity,
+        verbosity=level,
         dry_run=dry_run,
         no_lock=no_lock,
         bump_markers=bump_markers,

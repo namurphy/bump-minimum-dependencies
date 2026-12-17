@@ -39,7 +39,7 @@ def test_cli_end_to_end(
             "--pyproject-file=pyproject.toml",
             "--drop-months=24",
             "--cooldown-months=21",
-            "--verbosity=INFO",
+            "--verbosity=info",
         ],
     )
 
@@ -348,6 +348,13 @@ def test_cli_rejects_verbosity_notset() -> None:
     assert "Invalid value for '--verbosity'" in result.output
 
 
+def test_cli_rejects_upper_case_verbosity() -> None:
+    """Test that the verbosity levels are accepted only in lower case."""
+    result = CliRunner().invoke(main, ["--verbosity=INFO"])
+    assert result.exit_code == click.UsageError.exit_code
+    assert "Invalid value for '--verbosity'" in result.output
+
+
 def test_cli_free_threaded_needs_require_wheels() -> None:  # ruff:ignore[D103]
     result = CliRunner().invoke(
         main, [f"--pyproject-file={BASIC_DATA / 'pyproject.toml'}", "--free-threaded"]
@@ -491,13 +498,13 @@ def test_cli_tool_table_logs_settings(
 ) -> None:
     """Test that the settings from the table are logged at INFO level."""
     freezer.move_to("2026-01-01")
-    _basic_with_table(tmp_path, NUMPY_ONLY + 'verbosity = "INFO"\n')
+    _basic_with_table(tmp_path, NUMPY_ONLY + 'verbosity = "info"\n')
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--dry-run"])
     assert result.exit_code == 0, result.output
     assert (
         "Settings from [tool.bump-minimum-dependencies] in pyproject.toml: "
-        "only_package=['numpy'], no_groups=True, no_extras=True, verbosity='INFO'"
+        "only_package=['numpy'], no_groups=True, no_extras=True, verbosity='info'"
     ) in caplog.text
 
 

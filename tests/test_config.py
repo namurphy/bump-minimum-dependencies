@@ -38,7 +38,7 @@ def test_settings_from_table() -> None:
         "require-wheels": True,
         "skip-package": ["numpy", "scipy"],
         "wheel-platform": ["macos-arm64"],
-        "verbosity": "INFO",
+        "verbosity": "info",
     }
     assert _settings(table) == {
         "drop_months": 36,
@@ -46,7 +46,7 @@ def test_settings_from_table() -> None:
         "require_wheels": True,
         "skip_package": ["numpy", "scipy"],
         "wheel_platform": ["macos-arm64"],
-        "verbosity": "INFO",
+        "verbosity": "info",
     }
 
 
