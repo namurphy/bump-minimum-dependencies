@@ -2,6 +2,9 @@
 # Python. ci.yml already runs them on Ubuntu for each version, so
 # ubuntu-latest is left out of this matrix.
 #
+# This workflow runs only when started by hand (workflow_dispatch), and
+# only on main: started on another branch, its jobs are skipped.
+#
 # The tests are defined in noxfile.py. After installing uv, they can be
 # run locally with
 #
@@ -10,12 +13,6 @@
 name: CI (comprehensive)
 
 on:
-  push:
-    branches:
-    - main
-    tags:
-    - '*'
-  pull_request:
   workflow_dispatch:
 
 permissions: {}
@@ -24,6 +21,7 @@ jobs:
 
   tests:
     name: test-${{ matrix.python }} (${{ matrix.os }})
+    if: github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
 
