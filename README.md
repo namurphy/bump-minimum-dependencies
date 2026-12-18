@@ -253,8 +253,7 @@ bump-minimum-dependencies --require-wheels
 
 - This tool does not update `uv.lock` unless `--lock` is given. With `--lock`, when the project's `uv.lock` exists and is up to date before any changes (according to `uv lock --check`), this tool runs `uv lock` once after the updates so that `uv.lock` stays up to date. `uv lock` keeps the locked versions that still satisfy the new requirements. A `uv.lock` that was already out of date is left alone. For a member of a uv workspace, this is the `uv.lock` in the workspace root (from `uv workspace dir`).
 
-  > [!WARNING]
-  > `uv lock --check` and `uv lock` can run code from the repository. When the metadata of the project or of a local dependency (such as a path source in `[tool.uv.sources]`) is dynamic (for example, set by `setup.py`), uv runs its build backend to get it, and the repository chooses that build backend. Give `--lock` only for a repository that you trust, and not, for example, in continuous integration for pull requests from forks. The `[tool.bump-minimum-dependencies]` table cannot set `lock`, so a `pyproject.toml` that you do not trust cannot turn it on.
+  **Warning:** `uv lock --check` and `uv lock` can run code from the repository. When the metadata of the project or of a local dependency (such as a path source in `[tool.uv.sources]`) is dynamic (for example, set by `setup.py`), uv runs its build backend to get it, and the repository chooses that build backend. Give `--lock` only for a repository that you trust, and not, for example, in continuous integration for pull requests from forks. The `[tool.bump-minimum-dependencies]` table cannot set `lock`, so a `pyproject.toml` that you do not trust cannot turn it on.
 
 - Using [dep-logic] allows bump-minimum-dependencies to handle a wide variety of requirements specifiers and perform logical operations to combine multiple requirements specifiers. For example, `>=4.1,<5` and `>=4.2` will be combined into `>=4.2,<5`.
 
