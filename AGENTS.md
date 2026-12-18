@@ -18,6 +18,7 @@ The checks are nox sessions (the CI matrix in `.github/workflows/ci.yml` runs th
 ```shell
 uv run noxfile.py -s test-3.15          # or: nox -s test
 nox -s test-3.15 -- tests/test_bump.py::test_bumping_single_package   # single test
+nox -s test_lowest                       # lowest allowed versions of direct dependencies, without uv.lock
 nox -s lint                              # prek (pre-commit) on all files
 nox -s ty                                # type checking (applies --fix by default)
 nox -s build
