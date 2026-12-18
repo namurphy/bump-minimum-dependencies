@@ -299,8 +299,8 @@ See [`CHANGELOG.md`] for the major changes in each release.
 
 [dep-logic]: https://github.com/pdm-project/dep-logic
 [nep 29]: https://github.com/hmaarrfk/nep29
-[raise an issue]: https://github.com/namurphy/bump-minimum-dependencies/issues/new
+[raise an issue]: https://github.com/heliophysicsPy/bump-minimum-dependencies/issues/new
 [resolution strategy]: https://docs.astral.sh/uv/concepts/resolution/#resolution-strategy
 [spec 0]: https://scientific-python.org/specs/spec-0000
 [version specifiers]: https://packaging.python.org/en/latest/specifications/version-specifiers/#version-specifiers
-[`changelog.md`]: https://github.com/namurphy/bump-minimum-dependencies/blob/main/CHANGELOG.md
+[`changelog.md`]: https://github.com/heliophysicsPy/bump-minimum-dependencies/blob/main/CHANGELOG.md
