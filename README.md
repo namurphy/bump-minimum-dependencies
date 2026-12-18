@@ -253,8 +253,7 @@ bump-minimum-dependencies --require-wheels
 
 - This tool does not update `uv.lock` unless `--lock` is given. With `--lock`, when the project's `uv.lock` exists and is up to date before any changes (according to `uv lock --check`), this tool runs `uv lock` once after the updates so that `uv.lock` stays up to date. `uv lock` keeps the locked versions that still satisfy the new requirements. A `uv.lock` that was already out of date is left alone. For a member of a uv workspace, this is the `uv.lock` in the workspace root (from `uv workspace dir`).
 
-  > [!WARNING]
-  > `uv lock --check` and `uv lock` can run code from the repository. When the metadata of the project or of a local dependency (such as a path source in `[tool.uv.sources]`) is dynamic (for example, set by `setup.py`), uv runs its build backend to get it, and the repository chooses that build backend. Give `--lock` only for a repository that you trust, and not, for example, in continuous integration for pull requests from forks. The `[tool.bump-minimum-dependencies]` table cannot set `lock`, so a `pyproject.toml` that you do not trust cannot turn it on.
+  **Warning:** `uv lock --check` and `uv lock` can run code from the repository. When the metadata of the project or of a local dependency (such as a path source in `[tool.uv.sources]`) is dynamic (for example, set by `setup.py`), uv runs its build backend to get it, and the repository chooses that build backend. Give `--lock` only for a repository that you trust, and not, for example, in continuous integration for pull requests from forks. The `[tool.bump-minimum-dependencies]` table cannot set `lock`, so a `pyproject.toml` that you do not trust cannot turn it on.
 
 - Using [dep-logic] allows bump-minimum-dependencies to handle a wide variety of requirements specifiers and perform logical operations to combine multiple requirements specifiers. For example, `>=4.1,<5` and `>=4.2` will be combined into `>=4.2,<5`.
 
@@ -274,6 +273,12 @@ bump-minimum-dependencies --require-wheels
 ## Limitations and caveats
 
 - This tool does not guarantee that an environment can be created that includes the minimum allowed versions of all direct dependencies, but this can be tested with `uv lock --resolution=lowest-direct --dry-run`.
+
+- Release dates always come from [PyPI](https://pypi.org), even when the project uses another package index, such as one given by `[tool.uv.index]` or `UV_DEFAULT_INDEX`. The names of privately hosted packages are therefore sent to PyPI, and if an unrelated package on PyPI has the same name, its releases determine the new minimum version. To prevent this, use `--skip-package` for each of these packages, or give each an entry in `[tool.uv.sources]`.
+
+- New minimum versions are chosen from release dates, not from which versions the project works with. Those in project dependencies and extras affect the users of a package from its next release, and can cause dependency conflicts for them. A requirement without a lower bound gains one, and when a requirement has a strict upper limit, few versions may remain (for example, `asv<0.6.5` may become `asv>=0.6.4,<0.6.5`). Use `--no-core --no-extras` to update only dependency groups, which are not part of the published package.
+
+- Minimum versions recorded elsewhere, such as in conda recipes, continuous integration workflows, or comments in `pyproject.toml`, are not updated.
 
 - With `--require-wheels`, only wheels for CPython and the platforms given by `--wheel-platform` are checked. Wheels for the free-threaded build (such as `cp313t`) are checked only with `--free-threaded`, for the lowest Python version allowed by `project.requires-python` that has one (3.13 or newer). Linux targets accept manylinux wheels for glibc 2.28 or older, `linux-musl` targets (for Linux distributions that use musl, such as Alpine Linux) accept musllinux wheels for musl 1.2 or older, and macOS targets accept wheels for macOS 14 or older. These cutoffs are fixed, so that the minimum versions install on Linux distributions with glibc 2.28 or newer, such as RHEL 8 and its rebuilds, and on macOS 14 or newer. A release whose only wheels for a platform need a newer system, such as `macosx_15_0_arm64` wheels, counts as having no wheels for that platform, even where they could be installed.
 
