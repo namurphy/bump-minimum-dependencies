@@ -2,7 +2,7 @@
 
 This file lists the major changes to `bump-minimum-dependencies` in each release, most recent first.
 
-## v0.6.0
+## v0.6.0 (2026-12-18)
 
 ### New features
 
@@ -22,4 +22,12 @@ This file lists the major changes to `bump-minimum-dependencies` in each release
 
 - `bump-minimum-dependencies` now leaves out releases that do not support the lowest version of Python allowed by `project.requires-python`.
 - Packages that have an entry in `[tool.uv.sources]` are now skipped.
-- The minimum version of uv is now 0.13.4, since earlier versions trust a certificate authority whose revoked intermediate certificates had compromised private keys ([GHSA-hq85-5cpj-mr62](https://github.com/advisories/GHSA-hq85-5cpj-mr62)), and `charset-normalizer` is no longer pinned to 3.3.2.
+- A requirement that already implies the new lower bound is now kept as written, instead of being rewritten into an equivalent form.
+- A package with more than one entry in a category is now reported, with a suggested combined requirement, instead of being passed to `uv add`.
+- Minor series whose first release has four version parts are now handled.
+- When `uv add` fails, uv's error message is now shown instead of a traceback, and network errors are now one-line warnings.
+- The output now says why a package has no releases to choose from, and says so when `project.dependencies` is dynamic.
+- Names of packages, dependency groups and extras are now normalized before they are compared, so that `--skip-package=typing_extensions` also skips `typing-extensions`.
+- Fixed `--pyproject-file` so that `uv add` updates that project rather than the one in the current directory. Files not named `pyproject.toml` are now rejected.
+- `bump-minimum-dependencies` now runs the uv installed with it, rather than the first uv on `PATH`.
+- Added support for Python 3.15.
