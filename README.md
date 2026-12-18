@@ -71,70 +71,51 @@ Options:
                                   months ago.  [default: 24; x>=0]
   --cooldown-months FLOAT RANGE   Keep at least one minor release this old
                                   when possible.  [default: 21; x>=0]
-  --only-package TEXT             Name of a package to update. May be provided
-                                  multiple times. When this option is used,
-                                  all other packages will be skipped.
-  --skip-package TEXT             A package to skip when performing updates.
-                                  Can be used multiple times.
+  --only-package TEXT             Update only this package (repeatable).
+  --skip-package TEXT             Do not update this package (repeatable).
   --no-extras                     Do not update extras, except if specified by
                                   --only-extra.
-  --only-extra TEXT               An extra to update. Can be used multiple
-                                  times. Implies --no-extras, --no-groups, and
-                                  --no-core.
-  --skip-extra TEXT               An extra to not be updated. Can use multiple
-                                  times.
-  --only-group TEXT               A dependency group to update. Can use
-                                  multiple times. Implies --no-groups, --no-
-                                  extras, and --no-core.
+  --only-extra TEXT               Update this extra (repeatable). Implies
+                                  --no-core, --no-extras, and --no-groups.
+  --skip-extra TEXT               Do not update this extra (repeatable).
+  --only-group TEXT               Update this dependency group (repeatable).
+                                  Implies --no-core, --no-extras, and --no-
+                                  groups.
   --no-groups                     Do not update dependency groups, except if
                                   specified by --only-group.
-  --skip-group TEXT               A dependency group to skip. Can use multiple
-                                  times.
+  --skip-group TEXT               Do not update this dependency group
+                                  (repeatable).
   --no-core                       Do not update core project dependencies.
-  --dry-run                       Instead of performing updates, print the uv
-                                  commands that would be run.
-  --lock                          Also update uv.lock: when the project's
-                                  uv.lock (in the workspace root, for a
-                                  workspace member) exists and is up to date
-                                  before any changes, update it with `uv lock`
-                                  after the updates. `uv lock` may run code
+  --dry-run                       Print the uv commands instead of running
+                                  them.
+  --lock                          Also update uv.lock, if it was up to date
+                                  before any changes. `uv lock` may run code
                                   from the project, so use this only for a
-                                  project you trust. Can only be given on the
-                                  command line.
-  --bump-markers                  Also update requirements with environment
-                                  markers when the package has only one
-                                  requirement in its category. uv may rewrite
-                                  the markers into an equivalent form.
-  --require-wheels                Only consider releases with wheels for the
+                                  project you trust.
+  --bump-markers                  Also update a requirement with markers when
+                                  it is its package's only requirement in the
+                                  category.
+  --require-wheels                Only choose releases with wheels for the
                                   lowest Python version allowed by
                                   project.requires-python, on each --wheel-
-                                  platform, so that the minimum versions
-                                  install without being built from source.
-                                  Packages whose newest release has only pure-
-                                  Python wheels are bumped without checking
-                                  for them, and platforms that no release of a
-                                  package has wheels for are not checked for
-                                  that package.
+                                  platform. Pure-Python packages, and
+                                  platforms that no release has wheels for,
+                                  are not checked.
   --wheel-platform [linux-x86_64|linux-aarch64|linux-musl-x86_64|linux-musl-aarch64|macos-arm64|macos-x86_64|windows-amd64|windows-arm64]
-                                  A platform to check for wheels, with
-                                  --require-wheels and in the summary table's
-                                  Wheels column. Can be used multiple times.
+                                  A platform to check for wheels (repeatable).
                                   Defaults to linux-x86_64, macos-arm64,
-                                  windows-amd64. Linux platforms accept
-                                  manylinux wheels for glibc 2.28 or older,
-                                  linux-musl platforms accept musllinux wheels
-                                  for musl 1.2 or older, and macOS platforms
-                                  accept wheels for macOS 14 or older.
+                                  windows-amd64.
   --free-threaded                 With --require-wheels, also require wheels
-                                  for the free-threaded build of CPython, on
-                                  each --wheel-platform, for the lowest Python
-                                  version allowed by project.requires-python
-                                  that has one (3.13 or newer). The summary
-                                  table's Wheels column doesn't include them.
+                                  for free-threaded CPython, for the lowest
+                                  allowed Python version that has it (3.13 or
+                                  newer).
   --verbosity [debug|info|warning|error|critical]
                                   Logging verbosity level.  [default: warning]
   --version                       Show the version and exit.
   --help                          Show this message and exit.
+
+  For more details, see README.md:
+  https://github.com/heliophysicsPy/bump-minimum-dependencies#readme
 ```
 
 <!-- usage-end -->
@@ -251,15 +232,13 @@ bump-minimum-dependencies --require-wheels
 
 - This tool invokes `uv add --frozen` to update dependencies in `pyproject.toml` without syncing virtual environments. Requirements may be normalized upon updates.
 
-- This tool does not update `uv.lock` unless `--lock` is given. With `--lock`, when the project's `uv.lock` exists and is up to date before any changes (according to `uv lock --check`), this tool runs `uv lock` once after the updates so that `uv.lock` stays up to date. `uv lock` keeps the locked versions that still satisfy the new requirements. A `uv.lock` that was already out of date is left alone. For a member of a uv workspace, this is the `uv.lock` in the workspace root (from `uv workspace dir`).
+- This tool does not update `uv.lock` unless `--lock` is given. Then, if `uv.lock` is up to date before any changes, this tool runs `uv lock` once after the updates. For a member of a uv workspace, this is the `uv.lock` in the workspace root.
 
   **Warning:** `uv lock --check` and `uv lock` can run code from the repository. When the metadata of the project or of a local dependency (such as a path source in `[tool.uv.sources]`) is dynamic (for example, set by `setup.py`), uv runs its build backend to get it, and the repository chooses that build backend. Give `--lock` only for a repository that you trust, and not, for example, in continuous integration for pull requests from forks. The `[tool.bump-minimum-dependencies]` table cannot set `lock`, so a `pyproject.toml` that you do not trust cannot turn it on.
 
-- Using [dep-logic] allows bump-minimum-dependencies to handle a wide variety of requirements specifiers and perform logical operations to combine multiple requirements specifiers. For example, `>=4.1,<5` and `>=4.2` will be combined into `>=4.2,<5`.
+- Requirements are combined using [dep-logic]. For example, `>=4.1,<5` and `>=4.2` become `>=4.2,<5`.
 
   - If the time-based requirement is mutually exclusive with the original requirement, the original requirement will be preserved.
-
-- Requirements that cannot be updated will be skipped.
 
 - Wheels are prebuilt packages, which install without being built from source. When a release has no wheel for a given platform and Python version, pip and uv build it from its source distribution instead. For packages with compiled code, such as NumPy or SciPy, that needs compilers and sometimes system libraries, can take many minutes, and often fails for older releases on Python versions released after them. This matters most when testing minimum versions, for example with uv's `lowest-direct` [resolution strategy] on the oldest supported Python version: if a minimum version has no wheel there, the test environment has to build it.
 
@@ -282,7 +261,7 @@ bump-minimum-dependencies --require-wheels
 
 - With `--require-wheels`, only wheels for CPython and the platforms given by `--wheel-platform` are checked. Wheels for the free-threaded build (such as `cp313t`) are checked only with `--free-threaded`, for the lowest Python version allowed by `project.requires-python` that has one (3.13 or newer). Linux targets accept manylinux wheels for glibc 2.28 or older, `linux-musl` targets (for Linux distributions that use musl, such as Alpine Linux) accept musllinux wheels for musl 1.2 or older, and macOS targets accept wheels for macOS 14 or older. These cutoffs are fixed, so that the minimum versions install on Linux distributions with glibc 2.28 or newer, such as RHEL 8 and its rebuilds, and on macOS 14 or newer. A release whose only wheels for a platform need a newer system, such as `macosx_15_0_arm64` wheels, counts as having no wheels for that platform, even where they could be installed.
 
-- Releases whose `Requires-Python` excludes the lowest Python version allowed by `project.requires-python` are left out, because uv requires every dependency to support the project's whole Python range and cannot lock otherwise. As in uv, upper bounds such as `<3.13` are ignored. Packages with no release that supports that Python version are skipped with a warning.
+- Releases that don't support the lowest Python version allowed by `project.requires-python` are left out, because uv cannot lock them. As in uv, upper bounds such as `<3.13` are ignored. Packages with no release left are skipped with a warning.
 
 - Requirements that use `==`, `~=`, or multiple `!=` comparisons or non-standard [version specifiers] might not be updated.
 
@@ -298,7 +277,7 @@ If you discover a bug, please [raise an issue] with a minimal reproducible examp
 
 - [scientific-python/spec0-action](https://github.com/scientific-python/spec0-action) — a GitHub action to create quarterly pull requests to perform SPEC 0 updates using a published drop schedule. Unlike `bump-minimum-dependencies`, this tool distinguishes between SPEC 0 core packages and other packages.
 
-- [cgordberg/bump-dependencies](https://github.com/cgoldberg/bump-dependencies) — updates dependency specifiers in `pyproject.toml` to latest compatible versions.
+- [cgoldberg/bump-dependencies](https://github.com/cgoldberg/bump-dependencies) — updates dependency specifiers in `pyproject.toml` to latest compatible versions.
 
 - [hmaarrfk/nep29](https://github.com/hmaarrfk/nep29) — calculator tools for [NEP 29], a precursor to SPEC 0. `nep29` can be used to check the results of `bump-minimum-dependencies`, as in the following example (if uv is installed):
 
@@ -311,7 +290,7 @@ If you discover a bug, please [raise an issue] with a minimal reproducible examp
 See [`CHANGELOG.md`] for the major changes in each release.
 
 [dep-logic]: https://github.com/pdm-project/dep-logic
-[nep 29]: https://github.com/hmaarrfk/nep29
+[nep 29]: https://numpy.org/neps/nep-0029-deprecation_policy.html
 [raise an issue]: https://github.com/heliophysicsPy/bump-minimum-dependencies/issues/new
 [resolution strategy]: https://docs.astral.sh/uv/concepts/resolution/#resolution-strategy
 [spec 0]: https://scientific-python.org/specs/spec-0000
