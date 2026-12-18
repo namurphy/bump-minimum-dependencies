@@ -28,7 +28,7 @@ dependencies = [
   # older version of uv shift positions of certain inline comments
   "uv>=0.12.5",
 ]
-urls.Source = "https://github.com/namurphy/bump-minimum-dependencies"
+urls.Source = "https://github.com/heliophysicsPy/bump-minimum-dependencies"
 scripts.bump-minimum-dependencies = "bump_minimum_dependencies.main:main"
 
 [dependency-groups]
