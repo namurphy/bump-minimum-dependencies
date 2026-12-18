@@ -274,7 +274,7 @@ If you discover a bug, please [raise an issue] with a minimal reproducible examp
 
 - [scientific-python/spec0-action](https://github.com/scientific-python/spec0-action) — a GitHub action to create quarterly pull requests to perform SPEC 0 updates using a published drop schedule. Unlike `bump-minimum-dependencies`, this tool distinguishes between SPEC 0 core packages and other packages.
 
-- [cgordberg/bump-dependencies](https://github.com/cgoldberg/bump-dependencies) — updates dependency specifiers in `pyproject.toml` to latest compatible versions.
+- [cgoldberg/bump-dependencies](https://github.com/cgoldberg/bump-dependencies) — updates dependency specifiers in `pyproject.toml` to latest compatible versions.
 
 - [hmaarrfk/nep29](https://github.com/hmaarrfk/nep29) — calculator tools for [NEP 29], a precursor to SPEC 0. `nep29` can be used to check the results of `bump-minimum-dependencies`, as in the following example (if uv is installed):
 
@@ -287,7 +287,7 @@ If you discover a bug, please [raise an issue] with a minimal reproducible examp
 See [`CHANGELOG.md`] for the major changes in each release.
 
 [dep-logic]: https://github.com/pdm-project/dep-logic
-[nep 29]: https://github.com/hmaarrfk/nep29
+[nep 29]: https://numpy.org/neps/nep-0029-deprecation_policy.html
 [raise an issue]: https://github.com/heliophysicsPy/bump-minimum-dependencies/issues/new
 [resolution strategy]: https://docs.astral.sh/uv/concepts/resolution/#resolution-strategy
 [spec 0]: https://scientific-python.org/specs/spec-0000
