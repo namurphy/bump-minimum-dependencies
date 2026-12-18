@@ -27,7 +27,7 @@ This file lists the major changes to `bump-minimum-dependencies` in each release
 - Minor series whose first release has four version parts are now handled.
 - When `uv add` fails, uv's error message is now shown instead of a traceback, and network errors are now one-line warnings.
 - The output now says why a package has no releases to choose from, and says so when `project.dependencies` is dynamic.
-- Names of dependency groups and extras are now normalized.
+- Names of packages, dependency groups and extras are now normalized before they are compared, so that `--skip-package=typing_extensions` also skips `typing-extensions`.
 - Fixed `--pyproject-file` so that `uv add` updates that project rather than the one in the current directory. Files not named `pyproject.toml` are now rejected.
 - `bump-minimum-dependencies` now runs the uv installed with it, rather than the first uv on `PATH`.
 - Added support for Python 3.15.
