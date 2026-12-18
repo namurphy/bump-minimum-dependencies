@@ -52,6 +52,12 @@ repos:  # https://pre-commit.com/#adding-pre-commit-plugins-to-your-project
   hooks:
   - id: check-github-workflows
 
+- repo: https://github.com/zizmorcore/zizmor-pre-commit
+  rev: v1.33.1
+  hooks:
+  - id: zizmor
+    name: zizmor (see https://docs.zizmor.sh/audits)
+
 - repo: https://github.com/sirosen/texthooks
   rev: 1.0.0
   hooks:

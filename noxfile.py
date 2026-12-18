@@ -33,6 +33,7 @@ nox.options.default_venv_backend = "uv"
 _HERE = Path(__file__).parent
 
 supported_python_versions: tuple[str, ...] = ("3.13", "3.14", "3.15")
+minpython: str = min(supported_python_versions)
 maxpython: str = max(supported_python_versions)
 
 
@@ -48,17 +49,37 @@ def lint(session: nox.Session) -> None:
     )
 
 
+_PYTEST_ARGS: tuple[str, ...] = (
+    "pytest",
+    ".",
+    "--tb=short",
+    "--doctest-modules",
+    "--doctest-continue-on-failure",
+)
+
+
 @nox_uv.session(python=supported_python_versions, uv_groups=["dev"])
 def test(session: nox.Session) -> None:
-    """Run tests."""
+    """Run tests, and report which lines they don't cover."""
     session.run(
-        "pytest",
-        ".",
-        "--tb=short",
-        "--doctest-modules",
-        "--doctest-continue-on-failure",
+        *_PYTEST_ARGS,
+        "--cov=bump_minimum_dependencies",
+        "--cov-report=term-missing",
         *session.posargs,
     )
+
+
+@nox.session(python=minpython)
+def test_lowest(session: nox.Session) -> None:
+    """
+    Run tests with the lowest allowed versions of the direct dependencies.
+
+    These are the dependencies of the project and of its ``dev`` group,
+    installed without ``uv.lock``. Their own dependencies get the highest
+    versions allowed.
+    """
+    session.install("--resolution=lowest-direct", "--editable=.", "--group=dev")
+    session.run(*_PYTEST_ARGS, *session.posargs)
 
 
 @nox_uv.session(python=maxpython, uv_groups=["dev"])

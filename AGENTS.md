@@ -18,6 +18,7 @@ The checks are nox sessions (the CI matrix in `.github/workflows/ci.yml` runs th
 ```shell
 uv run noxfile.py -s test-3.15          # or: nox -s test
 nox -s test-3.15 -- tests/test_bump.py::test_bumping_single_package   # single test
+nox -s test_lowest                       # lowest allowed versions of direct dependencies, without uv.lock
 nox -s lint                              # prek (pre-commit) on all files
 nox -s ty                                # type checking (applies --fix by default)
 nox -s build
@@ -27,6 +28,10 @@ nox -s run -- --dry-run                  # run the CLI on this repo's pyproject.
 Without `--dry-run`, `nox -s run` really bumps this repository's own `pyproject.toml`, and with `-- --lock` also relocks its `uv.lock`.
 
 To skip nox for quick iteration: `uv run pytest tests/test_bump.py -k plasmapy`.
+
+For trying the CLI by hand, `tests/data/kitchen_sink_12_6/pyproject.toml` has about 85 requirements in several groups and extras, covering typical cases and the edge cases of the other tests, with a `[tool.bump-minimum-dependencies]` table.
+Its comments give each expected result, and its header says how to reproduce `pyproject.expected.toml` on a copy with `--today=2026-08-18`; `test_cli_kitchen_sink` in `tests/test_main.py` checks it.
+When adding an edge case to it, also add it to `pyproject.expected.toml`.
 
 `nox -s download_pyprojects`, followed by `nox -s bump_pyproject`, downloads `pyproject.toml` files from large public projects into `example_pyprojects/` and runs the tool on each, printing a diff.
 Use it for manual smoke testing, not as a pass/fail check.
