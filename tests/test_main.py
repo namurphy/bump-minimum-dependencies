@@ -167,14 +167,14 @@ def test_cli_dry_run_other_directory(
     )
 
 
-@pytest.mark.parametrize("no_lock", [False, True])
-def test_cli_no_lock(
+@pytest.mark.parametrize("lock", [False, True])
+def test_cli_lock(
     tmp_path: Path,
     monkeypatch: MonkeyPatch,
     freezer,  # ruff:ignore[ANN001]
-    no_lock: bool,  # ruff:ignore[FBT001]
+    lock: bool,  # ruff:ignore[FBT001]
 ) -> None:
-    """Test that --no-lock keeps uv.lock from being checked or updated."""
+    """Test that uv.lock is checked and updated only with --lock."""
     freezer.move_to("2026-01-01")
     shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
     (tmp_path / "uv.lock").touch()
@@ -192,18 +192,18 @@ def test_cli_no_lock(
     monkeypatch.setattr(subprocess, "run", fake_run)
     args = ["--only-package=numpy", "--dry-run"]
 
-    result = CliRunner().invoke(main, [*args, "--no-lock"] if no_lock else args)
+    result = CliRunner().invoke(main, [*args, "--lock"] if lock else args)
 
     assert result.exit_code == 0, result.output
     lines = result.stdout.splitlines()
     assert lines[0] == "uv add --frozen 'numpy>=1.26'"
-    if no_lock:
-        assert not commands
-        assert "uv lock" not in lines
-    else:
+    if lock:
         assert commands == [["lock", "--check"]]
         assert lines[-1] == "uv lock"
         assert "uv.lock not updated (dry run)" in result.stderr
+    else:
+        assert not commands
+        assert "uv lock" not in lines
 
 
 @pytest.mark.parametrize(
@@ -237,7 +237,7 @@ def test_cli_exit_status(
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    result = CliRunner().invoke(main, ["--only-package=numpy"])
+    result = CliRunner().invoke(main, ["--only-package=numpy", "--lock"])
 
     assert result.exit_code == exit_code, result.output
 

@@ -26,7 +26,15 @@ def test_settable_options() -> None:
     """Test that only options passed to main() can be set, except a few."""
     names = set(settable_options(main, click.Context(main)))
     assert {"drop-months", "skip-package", "require-wheels", "verbosity"} <= names
-    for name in ("pyproject-file", "dry-run", "today", "no-config", "help", "version"):
+    for name in (
+        "pyproject-file",
+        "dry-run",
+        "lock",
+        "today",
+        "no-config",
+        "help",
+        "version",
+    ):
         assert name not in names
 
 
@@ -64,6 +72,7 @@ def test_empty_table() -> None:  # ruff:ignore[D103]
         ({"frobnicate": 3}, "Unknown setting 'frobnicate'."),
         ({"dry-run": True}, "'dry-run' can only be given on the command line."),
         ({"pyproject-file": "a.toml"}, "'pyproject-file' can only be given"),
+        ({"lock": True}, "'lock' can only be given on the command line."),
         ({"today": "2026-01-01"}, "Unknown setting 'today'."),
         ({"require-wheels": "true"}, "'require-wheels' must be true or false."),
         ({"skip-package": "numpy"}, "'skip-package' must be an array of strings."),
