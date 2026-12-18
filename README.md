@@ -170,57 +170,33 @@ cooldown-months = 12
 
 ## Examples
 
-To bump core project dependencies, optional dependencies, and dependency groups with the default settings, run:
-
 ```shell
+# Bump project dependencies, extras, and dependency groups with the default settings
 bump-minimum-dependencies
-```
 
-To bump only plasmapy, run:
-
-```shell
+# Bump only plasmapy
 bump-minimum-dependencies --only-package plasmapy
-```
 
-To skip updates for numpy and plasmapy, run:
-
-```shell
+# Bump everything except numpy and plasmapy
 bump-minimum-dependencies --skip-package numpy --skip-package plasmapy
-```
 
-To drop minor versions older than 36 months with a cooldown of 24 months, run:
-
-```shell
+# Drop minor versions older than 36 months, with a cooldown of 24 months
 bump-minimum-dependencies --drop-months 36 --cooldown-months 24
-```
 
-To bump core project dependencies but skip bumping optional dependencies and dependency groups, run:
-
-```shell
+# Bump only project dependencies, not extras or dependency groups
 bump-minimum-dependencies --no-extras --no-groups
-```
 
-To bump project dependencies, optional dependencies, and all but the `doc` dependency group, run:
-
-```shell
+# Bump everything except the doc dependency group
 bump-minimum-dependencies --skip-group doc
-```
 
-To bump only dependency groups, run:
-
-```shell
+# Bump only dependency groups
 bump-minimum-dependencies --no-core --no-extras
-```
 
-To bump only the `test` dependency group and skip updates to core project dependencies, optional dependencies, and other dependency groups, run:
-
-```shell
+# Bump only the test dependency group
 bump-minimum-dependencies --only-group=test
-```
 
-To require that each new minimum version has wheels for the lowest Python version allowed by `project.requires-python` on Linux (x86-64), macOS (Apple silicon), and Windows (x86-64), run:
-
-```shell
+# Require wheels for the lowest Python version allowed by project.requires-python
+# on Linux (x86-64), macOS (Apple silicon), and Windows (x86-64)
 bump-minimum-dependencies --require-wheels
 ```
 
