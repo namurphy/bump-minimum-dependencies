@@ -125,7 +125,7 @@ Options:
 
 </details>
 
-## Configuration
+## Configuration in `pyproject.toml`
 
 Options can also be set in a `[tool.bump-minimum-dependencies]` table of `pyproject.toml`, so that they don't need to be given on every run. Each key is the name of a command line option without its leading dashes. Flags take `true` or `false`, options that can be given more than once take an array of strings, and the others take a number or a string:
 
