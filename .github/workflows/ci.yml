@@ -64,7 +64,9 @@ jobs:
       uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       with:
         activate-environment: true
-        enable-cache: true
+        # This workflow doesn't publish anything, so a poisoned cache can't
+        # reach a release.
+        enable-cache: true  # zizmor: ignore[cache-poisoning]
         cache-suffix: ${{ matrix.nox_session }}
     - run: uv pip install . --group dev
 

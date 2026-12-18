@@ -6,6 +6,9 @@ updates:
   directory: /
   schedule:
     interval: monthly
+  # Wait before updating to a new release, in case it was compromised.
+  cooldown:
+    default-days: 7
   groups:
     actions:
       patterns:
