@@ -782,6 +782,31 @@ def test_free_threaded_needs_free_threaded_python(tmp_path: Path) -> None:  # ru
             "!=8.0.0,!=8.0.1,>=7.2.3",
             id="exclusions kept when original already newer",
         ),
+        pytest.param(
+            "~=4.11.0.80", ">=4.11.0.86", "~=4.11.0.86", id="four-part compatible"
+        ),
+        pytest.param(
+            "~=4.5.5.64",
+            ">=4.11.0.86",
+            "~=4.5.5.64",
+            id="four-part compatible excludes",
+        ),
+        pytest.param(
+            ">=4.5,<=4.11.0.86", ">=4.11.0.86", "==4.11.0.86", id="four-part pin"
+        ),
+        pytest.param(
+            ">=4.10.0.0", ">=4.11.0.0", ">=4.11", id="four-part trailing zeros"
+        ),
+        pytest.param(
+            ">=4.5,!=4.11.0.88",
+            ">=4.11.0.86",
+            ">=4.11.0.86,!=4.11.0.88",
+            id="four-part exclusion kept",
+        ),
+        pytest.param(">=6.2", ">=6.2.0.1", ">=6.2.0.1", id="four-part lower bound"),
+        pytest.param(
+            ">=6.2.0.1", ">=6.2", ">=6.2.0.1", id="four-part original already newer"
+        ),
     ],
 )
 def test_combine_requirements(original: str, new: str, expected: str) -> None:  # ruff:ignore[D103]
