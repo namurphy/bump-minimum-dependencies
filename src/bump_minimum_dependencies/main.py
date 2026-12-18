@@ -114,6 +114,11 @@ def _source_description(ctx: click.Context, name: str) -> str:
         "max_content_width": HELP_WIDTH,
         "terminal_width": HELP_WIDTH,
     },
+    # "\b" stops click from rewrapping the paragraph, which could split the URL.
+    epilog=(
+        "\b\nFor more details, see README.md:\n"
+        "https://github.com/heliophysicsPy/bump-minimum-dependencies#readme"
+    ),
 )
 @click.option(
     "--no-config",

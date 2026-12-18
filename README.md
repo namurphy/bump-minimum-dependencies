@@ -113,6 +113,9 @@ Options:
                                   Logging verbosity level.  [default: warning]
   --version                       Show the version and exit.
   --help                          Show this message and exit.
+
+  For more details, see README.md:
+  https://github.com/heliophysicsPy/bump-minimum-dependencies#readme
 ```
 
 <!-- usage-end -->
