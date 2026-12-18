@@ -31,4 +31,3 @@ This file lists the major changes to `bump-minimum-dependencies` in each release
 - Fixed `--pyproject-file` so that `uv add` updates that project rather than the one in the current directory. Files not named `pyproject.toml` are now rejected.
 - `bump-minimum-dependencies` now runs the uv installed with it, rather than the first uv on `PATH`.
 - Added support for Python 3.15.
-- The minimum version of uv is now 0.13.4, since earlier versions trust a certificate authority whose revoked intermediate certificates had compromised private keys ([GHSA-hq85-5cpj-mr62](https://github.com/advisories/GHSA-hq85-5cpj-mr62)). `charset-normalizer` is no longer pinned to 3.3.2, and its minimum version is now 3.4.
