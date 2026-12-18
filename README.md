@@ -191,9 +191,6 @@ bump-minimum-dependencies --require-wheels
 - Review and test the updates before accepting them. Minimum versions are chosen from release dates, so a project may not work with them, or they may conflict with each other. Using uv's `lowest-direct` [resolution strategy]:
 
   ```shell
-  # Preview the updates without making them
-  bump-minimum-dependencies --dry-run
-
   # After updating, check that the minimum versions can be installed together
   uv lock --resolution=lowest-direct --dry-run
 
