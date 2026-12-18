@@ -38,6 +38,7 @@ dev = [
   "nox-uv>=0.8",
   "prek>=0.4.12",
   "pytest==9.0.3",
+  "pytest-cov>=7.1",
   "pytest-freezer==0.4.9",
   "python-dateutil==2.8.2",
   "rich>=15",

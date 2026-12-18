@@ -60,8 +60,13 @@ _PYTEST_ARGS: tuple[str, ...] = (
 
 @nox_uv.session(python=supported_python_versions, uv_groups=["dev"])
 def test(session: nox.Session) -> None:
-    """Run tests."""
-    session.run(*_PYTEST_ARGS, *session.posargs)
+    """Run tests, and report which lines they don't cover."""
+    session.run(
+        *_PYTEST_ARGS,
+        "--cov=bump_minimum_dependencies",
+        "--cov-report=term-missing",
+        *session.posargs,
+    )
 
 
 @nox.session(python=minpython)
