@@ -11,6 +11,38 @@ Lengthy support windows increase maintenance burden, prevent developers from usi
 Short support windows increase the risk of dependency conflicts.
 Automatically bumping minimum requirements in a predictable way saves time and balances these tradeoffs.
 
+## Examples
+
+```shell
+# Bump project dependencies, extras, and dependency groups with the default settings
+bump-minimum-dependencies
+
+# Bump only plasmapy
+bump-minimum-dependencies --only-package plasmapy
+
+# Bump everything except numpy and plasmapy
+bump-minimum-dependencies --skip-package numpy --skip-package plasmapy
+
+# Drop minor versions older than 36 months, with a cooldown of 24 months
+bump-minimum-dependencies --drop-months 36 --cooldown-months 24
+
+# Bump only project dependencies, not extras or dependency groups
+bump-minimum-dependencies --no-extras --no-groups
+
+# Bump everything except the doc dependency group
+bump-minimum-dependencies --skip-group doc
+
+# Bump only dependency groups
+bump-minimum-dependencies --no-core --no-extras
+
+# Bump only the test dependency group
+bump-minimum-dependencies --only-group=test
+
+# Require wheels for the lowest Python version allowed by project.requires-python
+# on Linux (x86-64), macOS (Apple silicon), and Windows (x86-64)
+bump-minimum-dependencies --require-wheels
+```
+
 ## Usage
 
 <details>
@@ -153,38 +185,6 @@ cooldown-months = 12
 - These values take precedence over `--drop-months` and `--cooldown-months`, which then apply only to the other categories. A warning names each category that they don't apply to. Use `--no-config` to apply them to every category.
 - A cooldown period longer than the drop period in the same table is an error. An entry for a dependency group or extra that is not defined is ignored with a warning.
 - The summary table gives the drop and cooldown dates of each category whose periods differ from those of project dependencies.
-
-## Examples
-
-```shell
-# Bump project dependencies, extras, and dependency groups with the default settings
-bump-minimum-dependencies
-
-# Bump only plasmapy
-bump-minimum-dependencies --only-package plasmapy
-
-# Bump everything except numpy and plasmapy
-bump-minimum-dependencies --skip-package numpy --skip-package plasmapy
-
-# Drop minor versions older than 36 months, with a cooldown of 24 months
-bump-minimum-dependencies --drop-months 36 --cooldown-months 24
-
-# Bump only project dependencies, not extras or dependency groups
-bump-minimum-dependencies --no-extras --no-groups
-
-# Bump everything except the doc dependency group
-bump-minimum-dependencies --skip-group doc
-
-# Bump only dependency groups
-bump-minimum-dependencies --no-core --no-extras
-
-# Bump only the test dependency group
-bump-minimum-dependencies --only-group=test
-
-# Require wheels for the lowest Python version allowed by project.requires-python
-# on Linux (x86-64), macOS (Apple silicon), and Windows (x86-64)
-bump-minimum-dependencies --require-wheels
-```
 
 ## Usage notes
 
