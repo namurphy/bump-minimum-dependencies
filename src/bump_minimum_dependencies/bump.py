@@ -775,12 +775,40 @@ class BumpSinglePackage:
 def combine_requirements(
     original: packaging.specifiers.SpecifierSet,
     new: str,
+    *,
+    prefix: str = "",
 ) -> str:
     """
     Combine two version specifiers, falling back to `original` if the
     two specifiers are mutually incompatible, or if `original` allows
     no version that `new` excludes, so that a requirement is not
     rewritten into an equivalent form.
+
+    When the two are incompatible, a message at INFO level says that
+    `original` is kept, since no update is planned for it.
+
+    Parameters
+    ----------
+    original : `~packaging.specifiers.SpecifierSet`
+        The specifier of the existing requirement.
+
+    new : str
+        The specifier with the new lower bound, like ``">=1.26"``.
+
+    prefix : str, optional
+        A prefix for log messages, usually from
+        `~bump_minimum_dependencies.logging.package_prefix`.
+
+    Returns
+    -------
+    str
+        The combined specifier.
+
+    Raises
+    ------
+    BrokenSpecifierError
+        If the combined specifier would need more than one ``!=``
+        exclusion.
 
     Examples
     --------
@@ -797,7 +825,13 @@ def combine_requirements(
     if combined == parsed_original:
         return str(original)
 
-    new_specifier = str(original) if combined.is_empty() else str(combined)
+    if combined.is_empty():
+        logger.info(
+            f"{prefix} Keeping {original!s}, which excludes the new lower bound {new}."
+        )
+        new_specifier = str(original)
+    else:
+        new_specifier = str(combined)
 
     if "||" in new_specifier:
         # See https://github.com/pdm-project/dep-logic/issues/20
@@ -855,6 +889,7 @@ def get_new_requirement_for_package(
     combined_requirement = combine_requirements(
         original=requirement.specifier,
         new=time_based_requirement,
+        prefix=package_prefix(requirement.name),
     )
 
     if requirement.extras:
