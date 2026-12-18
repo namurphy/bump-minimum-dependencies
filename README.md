@@ -71,66 +71,44 @@ Options:
                                   months ago.  [default: 24; x>=0]
   --cooldown-months FLOAT RANGE   Keep at least one minor release this old
                                   when possible.  [default: 21; x>=0]
-  --only-package TEXT             Name of a package to update. May be provided
-                                  multiple times. When this option is used,
-                                  all other packages will be skipped.
-  --skip-package TEXT             A package to skip when performing updates.
-                                  Can be used multiple times.
+  --only-package TEXT             Update only this package (repeatable).
+  --skip-package TEXT             Do not update this package (repeatable).
   --no-extras                     Do not update extras, except if specified by
                                   --only-extra.
-  --only-extra TEXT               An extra to update. Can be used multiple
-                                  times. Implies --no-extras, --no-groups, and
-                                  --no-core.
-  --skip-extra TEXT               An extra to not be updated. Can use multiple
-                                  times.
-  --only-group TEXT               A dependency group to update. Can use
-                                  multiple times. Implies --no-groups, --no-
-                                  extras, and --no-core.
+  --only-extra TEXT               Update this extra (repeatable). Implies
+                                  --no-core, --no-extras, and --no-groups.
+  --skip-extra TEXT               Do not update this extra (repeatable).
+  --only-group TEXT               Update this dependency group (repeatable).
+                                  Implies --no-core, --no-extras, and --no-
+                                  groups.
   --no-groups                     Do not update dependency groups, except if
                                   specified by --only-group.
-  --skip-group TEXT               A dependency group to skip. Can use multiple
-                                  times.
+  --skip-group TEXT               Do not update this dependency group
+                                  (repeatable).
   --no-core                       Do not update core project dependencies.
-  --dry-run                       Instead of performing updates, print the uv
-                                  commands that would be run.
-  --lock                          Also update uv.lock: when the project's
-                                  uv.lock (in the workspace root, for a
-                                  workspace member) exists and is up to date
-                                  before any changes, update it with `uv lock`
-                                  after the updates. `uv lock` may run code
+  --dry-run                       Print the uv commands instead of running
+                                  them.
+  --lock                          Also update uv.lock, if it was up to date
+                                  before any changes. `uv lock` may run code
                                   from the project, so use this only for a
-                                  project you trust. Can only be given on the
-                                  command line.
-  --bump-markers                  Also update requirements with environment
-                                  markers when the package has only one
-                                  requirement in its category. uv may rewrite
-                                  the markers into an equivalent form.
-  --require-wheels                Only consider releases with wheels for the
+                                  project you trust.
+  --bump-markers                  Also update a requirement with markers when
+                                  it is its package's only requirement in the
+                                  category.
+  --require-wheels                Only choose releases with wheels for the
                                   lowest Python version allowed by
                                   project.requires-python, on each --wheel-
-                                  platform, so that the minimum versions
-                                  install without being built from source.
-                                  Packages whose newest release has only pure-
-                                  Python wheels are bumped without checking
-                                  for them, and platforms that no release of a
-                                  package has wheels for are not checked for
-                                  that package.
+                                  platform. Pure-Python packages, and
+                                  platforms that no release has wheels for,
+                                  are not checked.
   --wheel-platform [linux-x86_64|linux-aarch64|linux-musl-x86_64|linux-musl-aarch64|macos-arm64|macos-x86_64|windows-amd64|windows-arm64]
-                                  A platform to check for wheels, with
-                                  --require-wheels and in the summary table's
-                                  Wheels column. Can be used multiple times.
+                                  A platform to check for wheels (repeatable).
                                   Defaults to linux-x86_64, macos-arm64,
-                                  windows-amd64. Linux platforms accept
-                                  manylinux wheels for glibc 2.28 or older,
-                                  linux-musl platforms accept musllinux wheels
-                                  for musl 1.2 or older, and macOS platforms
-                                  accept wheels for macOS 14 or older.
+                                  windows-amd64.
   --free-threaded                 With --require-wheels, also require wheels
-                                  for the free-threaded build of CPython, on
-                                  each --wheel-platform, for the lowest Python
-                                  version allowed by project.requires-python
-                                  that has one (3.13 or newer). The summary
-                                  table's Wheels column doesn't include them.
+                                  for free-threaded CPython, for the lowest
+                                  allowed Python version that has it (3.13 or
+                                  newer).
   --verbosity [debug|info|warning|error|critical]
                                   Logging verbosity level.  [default: warning]
   --version                       Show the version and exit.
