@@ -19,6 +19,11 @@ on:
     - '*'
   pull_request:
   workflow_dispatch:
+  # Run weekly, so that changes to PyPI that break the network tests, or
+  # new releases that break the run and build sessions (which don't use
+  # uv.lock), are noticed between pull requests.
+  schedule:
+  - cron: 0 6 * * 1
 
 permissions: {}
 
