@@ -28,6 +28,10 @@ Without `--dry-run`, `nox -s run` really bumps this repository's own `pyproject.
 
 To skip nox for quick iteration: `uv run pytest tests/test_bump.py -k plasmapy`.
 
+For trying the CLI by hand, `tests/data/kitchen_sink_12_6/pyproject.toml` has about 85 requirements in several groups and extras, covering typical cases and the edge cases of the other tests, with a `[tool.bump-minimum-dependencies]` table.
+Its comments give each expected result, and its header says how to reproduce `pyproject.expected.toml` on a copy with `--today=2026-08-18`; `test_cli_kitchen_sink` in `tests/test_main.py` checks it.
+When adding an edge case to it, also add it to `pyproject.expected.toml`.
+
 `nox -s download_pyprojects`, followed by `nox -s bump_pyproject`, downloads `pyproject.toml` files from large public projects into `example_pyprojects/` and runs the tool on each, printing a diff.
 Use it for manual smoke testing, not as a pass/fail check.
 To run it on only some projects, set `BUMP_PROJECTS` to their comma-separated directory names (e.g., `BUMP_PROJECTS=pallets__flask,numpy__numpy`); arguments after `--` go to the tool.
