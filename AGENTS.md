@@ -102,6 +102,7 @@ To compare runs before and after a change to the code without the date also chan
   `BumpMinimumDependencies` builds the targets from `--require-wheels` and `--wheel-platform` (`Inputs.require_wheels`, `Inputs.wheel_platforms`), raising `ValueError` when `requires-python` is missing, and `BumpSinglePackage.missing_wheel_targets()` and `has_wheels()` check a version against them.
   `BumpSinglePackage.oldest_supported_release()` skips the check for pure-Python packages, whose newest release has only `none-any` wheels (`is_pure_python`, `wheels.has_only_pure_wheels()`).
 - `logging.py` provides a shared rich-based `logger`, which `configure_logging()` sends to stderr so that stdout has only the uv commands printed by `--dry-run`, and the `package_prefix()` helper used in messages.
+  Log messages and the summary table use the console from `stderr_console()`, which is 160 columns wide when stderr is not a terminal and `COLUMNS` is not set, so that CI logs aren't wrapped at rich's default of 80 columns.
   `utils.py` handles version and requirement normalization and parses PyPI filenames into versions.
 
 ## Testing notes

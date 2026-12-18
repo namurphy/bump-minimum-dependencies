@@ -9,7 +9,6 @@ from typing import Literal
 
 import click
 from click.core import ParameterSource
-from rich.console import Console
 
 from bump_minimum_dependencies import bump
 from bump_minimum_dependencies.config import (
@@ -23,7 +22,11 @@ from bump_minimum_dependencies.inputs import (
     DEFAULT_DROP_MONTHS,
     Inputs,
 )
-from bump_minimum_dependencies.logging import configure_logging, logger
+from bump_minimum_dependencies.logging import (
+    configure_logging,
+    logger,
+    stderr_console,
+)
 from bump_minimum_dependencies.pyproject import PyProject
 from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
 
@@ -429,7 +432,7 @@ def main(  # ruff:ignore[PLR0913]
     report = bump_minimum_dependencies.run()
 
     if report.planned or report.skipped:
-        Console(stderr=True).print(report.table())
+        stderr_console().print(report.table())
     else:
         labels = ", ".join(
             category.label
