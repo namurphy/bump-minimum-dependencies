@@ -68,6 +68,7 @@ To compare runs before and after a change to the code without the date also chan
     `BumpMinimumDependencies.lowest_python` is the lowest Python allowed by `project.requires-python`, and `BumpSinglePackage` first drops releases none of whose files allow it (`wheels.allows_python(..., ignore_upper_bounds=True)`, matching uv), raising `NoSupportedReleasesError` when none is left.
   - `combine_requirements` uses `dep_logic` to intersect the original specifier with `>=<new_min>`.
     When the intersection is empty, or equals the original (so the original already implies the new lower bound), it keeps the original, rather than rewriting it into an equivalent form such as `~=`.
+    When the intersection is empty, it logs at INFO level that the original is kept.
     When the result contains `||` (multiple `!=`), it raises `BrokenSpecifierError`, whose message gives the new lower bound.
   - `Category` (kind `project`, `group` or `extra`, plus a name) knows its `uv add` flags and how to read its requirements from `PyProject`.
     `BumpMinimumDependencies.categories_to_update` lists the categories to update (validating `--only-*`/`--skip-*` for groups and extras in one place), and `plan_category()` plans each one.

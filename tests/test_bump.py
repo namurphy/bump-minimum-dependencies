@@ -796,6 +796,25 @@ def test_combine_requirements_multiple_exclusions() -> None:
 
 
 @pytest.mark.parametrize(
+    ("original", "new", "logged"),
+    [
+        pytest.param("~=1.20", ">=2", True, id="incompatible"),
+        pytest.param(">=1.20", ">=2", False, id="compatible"),
+        pytest.param(">=2.4", ">=2", False, id="original already newer"),
+    ],
+)
+def test_combine_requirements_logs_incompatible(
+    caplog: pytest.LogCaptureFixture, original: str, new: str, *, logged: bool
+) -> None:
+    """Test that keeping a requirement that excludes the new bound is logged."""
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        bump.combine_requirements(SpecifierSet(original), new, prefix="[numpy]")
+    messages = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+    expected = f"[numpy] Keeping {original}, which excludes the new lower bound {new}."
+    assert (expected in messages) is logged
+
+
+@pytest.mark.parametrize(
     ("new_requirement", "old_requirements", "expected"),
     [
         pytest.param("numpy>=1.26.0", ["NumPy>=1.26"], True, id="case and .0"),
