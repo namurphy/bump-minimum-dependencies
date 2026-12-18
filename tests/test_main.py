@@ -682,3 +682,34 @@ def test_cli_category_window_error(tmp_path: Path, monkeypatch: MonkeyPatch) -> 
         "Error: [tool.bump-minimum-dependencies] in pyproject.toml: Unknown "
         "setting 'drop-mnths' in groups. Did you mean 'drop-months'?\n"
     )
+
+
+KITCHEN_SINK_DATA = Path(__file__).parent / "data" / "kitchen_sink_12_6"
+
+
+def test_cli_kitchen_sink(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    """
+    Test the CLI on a pyproject.toml with many typical requirements and
+    edge cases, configured by its [tool.bump-minimum-dependencies] table.
+
+    The comments in ``kitchen_sink_12_6/pyproject.toml`` explain each
+    expected result. The exit status is 1 because pytest-xdist has two
+    entries in the "test" extra, which uv add cannot update.
+    """
+    freezer.move_to("2026-08-18")
+    pyproject = tmp_path / "pyproject.toml"
+    shutil.copy(KITCHEN_SINK_DATA / "pyproject.toml", pyproject)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(main, [])
+
+    assert result.exit_code == 1, result.output
+    assert "pytest-xdist" in result.stderr
+    assert (
+        pyproject.read_text()
+        == (KITCHEN_SINK_DATA / "pyproject.expected.toml").read_text()
+    )
