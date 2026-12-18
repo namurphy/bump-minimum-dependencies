@@ -248,6 +248,9 @@ bump-minimum-dependencies --require-wheels
 
 - When the project's `uv.lock` exists and is up to date before any changes (according to `uv lock --check`), this tool runs `uv lock` once after the updates so that `uv.lock` stays up to date. `uv lock` keeps the locked versions that still satisfy the new requirements. A `uv.lock` that was already out of date is left alone. For a member of a uv workspace, this is the `uv.lock` in the workspace root (from `uv workspace dir`). Use `--no-lock` to never update `uv.lock`.
 
+  > [!WARNING]
+  > When the project's metadata is dynamic (for example, set by `setup.py`), `uv lock --check` and `uv lock` run the project's build backend to get it, which runs code from the project. Use `--no-lock` when running this tool on a repository that you do not trust, such as in continuous integration for pull requests from forks.
+
 - Using [dep-logic] allows bump-minimum-dependencies to handle a wide variety of requirements specifiers and perform logical operations to combine multiple requirements specifiers. For example, `>=4.1,<5` and `>=4.2` will be combined into `>=4.2,<5`.
 
   - If the time-based requirement is mutually exclusive with the original requirement, the original requirement will be preserved.
