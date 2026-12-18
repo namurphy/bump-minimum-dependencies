@@ -1229,6 +1229,39 @@ def test_apply_lock_fails(
     assert "uv.lock not updated" in console.export_text()
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["[/x]", "[link=https://example.com]docs[/link]", "[bold]tests"],
+)
+def test_table_shows_category_names_literally(name: str) -> None:
+    """
+    Test that names of groups and extras that look like rich markup are
+    shown as written rather than interpreted, which could fail or hide
+    part of the name.
+    """
+    report = bump.BumpReport(
+        planned=(
+            bump.PlannedBump(
+                Requirement("numpy>=1.22.4"),
+                "numpy>=1.26",
+                bump.Category("group", name),
+            ),
+        ),
+        skipped=(
+            bump.SkippedRequirement(
+                Requirement("scipy>=1.8"), bump.Category("extra", name), "a reason"
+            ),
+        ),
+    )
+
+    console = Console(record=True, width=200)
+    console.print(report.table())
+    text = console.export_text()
+
+    assert f"group {name}" in text
+    assert f"extra {name}" in text
+
+
 def test_apply_every_update_fails(
     basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
 ) -> None:

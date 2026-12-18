@@ -22,3 +22,4 @@ This file lists the major changes to `bump-minimum-dependencies` in each release
 
 - `bump-minimum-dependencies` now leaves out releases that do not support the lowest version of Python allowed by `project.requires-python`.
 - Packages that have an entry in `[tool.uv.sources]` are now skipped.
+- The minimum version of uv is now 0.13.4, since earlier versions trust a certificate authority whose revoked intermediate certificates had compromised private keys ([GHSA-hq85-5cpj-mr62](https://github.com/advisories/GHSA-hq85-5cpj-mr62)), and `charset-normalizer` is no longer pinned to 3.3.2.
