@@ -68,7 +68,7 @@ class Inputs:
     skip_group: tuple[str, ...]
     skip_extra: tuple[str, ...]
     dry_run: bool
-    no_lock: bool
+    lock: bool
     bump_markers: bool
     require_wheels: bool
     wheel_platform: tuple[str, ...]
@@ -93,7 +93,7 @@ class Inputs:
         skip_group: tuple[str, ...] | list[str] = (),
         skip_extra: tuple[str, ...] | list[str] = (),
         dry_run: bool = False,
-        no_lock: bool = False,
+        lock: bool = False,
         bump_markers: bool = False,
         require_wheels: bool = False,
         wheel_platform: tuple[str, ...] | list[str] = (),
@@ -116,7 +116,7 @@ class Inputs:
             "skip_group": tuple(skip_group),
             "skip_extra": tuple(skip_extra),
             "dry_run": dry_run,
-            "no_lock": no_lock,
+            "lock": lock,
             "bump_markers": bump_markers,
             "require_wheels": require_wheels,
             "wheel_platform": tuple(wheel_platform),

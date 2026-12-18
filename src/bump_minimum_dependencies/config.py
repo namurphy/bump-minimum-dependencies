@@ -24,8 +24,13 @@ from packaging.utils import canonicalize_name
 
 TOOL_TABLE = "bump-minimum-dependencies"
 
-NOT_SETTABLE = frozenset({"pyproject-file", "dry-run"})
-"""Options that the table cannot set, besides hidden ones and ``--help``."""
+NOT_SETTABLE = frozenset({"pyproject-file", "dry-run", "lock"})
+"""
+Options that the table cannot set, besides hidden ones and ``--help``.
+
+``--lock`` is here because ``uv lock`` can run code from the project, so
+a ``pyproject.toml`` that is not trusted must not be able to turn it on.
+"""
 
 type CategoryKind = Literal["group", "extra"]
 

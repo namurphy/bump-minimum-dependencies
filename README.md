@@ -37,9 +37,10 @@ Usage: bump-minimum-dependencies [OPTIONS]
   given by a URL, and packages with an entry in `[tool.uv.sources]` are
   skipped.
 
-  When the project's uv.lock (in the workspace root, for a workspace member)
-  exists and is up to date before any changes, `uv lock` is run after the
-  updates so that uv.lock stays up to date (unless --no-lock is given).
+  uv.lock is not updated unless --lock is given. Then, when the project's
+  uv.lock (in the workspace root, for a workspace member) exists and is up to
+  date before any changes, `uv lock` is run after the updates so that uv.lock
+  stays up to date.
 
   The exit status is 1 when any `uv add` or `uv lock` command fails, or when a
   requirement is not updated because its package has more than one entry in
@@ -54,11 +55,11 @@ Usage: bump-minimum-dependencies [OPTIONS]
   Options can also be set in the [tool.bump-minimum-dependencies] table of
   pyproject.toml, with keys named like the options without their leading
   dashes (such as `drop-months = 36` or `skip-package = ["numpy"]`), except
-  --pyproject-file and --dry-run. Options given on the command line take
-  precedence over the table, and a list given on the command line replaces the
-  table's list. The table can also set drop-months and cooldown-months for all
-  dependency groups or extras, or for one of them, which then take precedence
-  over the command line.
+  --pyproject-file, --dry-run and --lock. Options given on the command line
+  take precedence over the table, and a list given on the command line
+  replaces the table's list. The table can also set drop-months and cooldown-
+  months for all dependency groups or extras, or for one of them, which then
+  take precedence over the command line.
 
 Options:
   --no-config                     Ignore the [tool.bump-minimum-dependencies]
@@ -91,11 +92,14 @@ Options:
   --no-core                       Do not update core project dependencies.
   --dry-run                       Instead of performing updates, print the uv
                                   commands that would be run.
-  --no-lock                       Do not update uv.lock. By default, when the
-                                  project's uv.lock (in the workspace root,
-                                  for a workspace member) exists and is up to
-                                  date before any changes, it is updated with
-                                  `uv lock` after the updates.
+  --lock                          Also update uv.lock: when the project's
+                                  uv.lock (in the workspace root, for a
+                                  workspace member) exists and is up to date
+                                  before any changes, update it with `uv lock`
+                                  after the updates. `uv lock` may run code
+                                  from the project, so use this only for a
+                                  project you trust. Can only be given on the
+                                  command line.
   --bump-markers                  Also update requirements with environment
                                   markers when the package has only one
                                   requirement in its category. uv may rewrite
@@ -149,7 +153,7 @@ skip-group = ["docs"]
 ```
 
 - Options given on the command line take precedence over the table. A list given on the command line, such as `--skip-package=scipy`, replaces the table's list instead of adding to it.
-- `--pyproject-file` and `--dry-run` can only be given on the command line.
+- `--pyproject-file`, `--dry-run` and `--lock` can only be given on the command line. `--lock` is left out of the table because `uv lock` can run code from the repository.
 - An unknown key, or a value of the wrong type, is an error.
 - The table is read only from the file given by `--pyproject-file`. For a member of a uv workspace, the table in the workspace root's `pyproject.toml` is not read.
 - `--no-config` ignores the table, for example to turn off a flag that the table sets to `true`.
@@ -246,10 +250,10 @@ bump-minimum-dependencies --require-wheels
 
 - This tool invokes `uv add --frozen` to update dependencies in `pyproject.toml` without syncing virtual environments. Requirements may be normalized upon updates.
 
-- When the project's `uv.lock` exists and is up to date before any changes (according to `uv lock --check`), this tool runs `uv lock` once after the updates so that `uv.lock` stays up to date. `uv lock` keeps the locked versions that still satisfy the new requirements. A `uv.lock` that was already out of date is left alone. For a member of a uv workspace, this is the `uv.lock` in the workspace root (from `uv workspace dir`). Use `--no-lock` to never update `uv.lock`.
+- This tool does not update `uv.lock` unless `--lock` is given. With `--lock`, when the project's `uv.lock` exists and is up to date before any changes (according to `uv lock --check`), this tool runs `uv lock` once after the updates so that `uv.lock` stays up to date. `uv lock` keeps the locked versions that still satisfy the new requirements. A `uv.lock` that was already out of date is left alone. For a member of a uv workspace, this is the `uv.lock` in the workspace root (from `uv workspace dir`).
 
   > [!WARNING]
-  > When the project's metadata is dynamic (for example, set by `setup.py`), `uv lock --check` and `uv lock` run the project's build backend to get it, which runs code from the project. Use `--no-lock` when running this tool on a repository that you do not trust, such as in continuous integration for pull requests from forks.
+  > `uv lock --check` and `uv lock` can run code from the repository. When the metadata of the project or of a local dependency (such as a path source in `[tool.uv.sources]`) is dynamic (for example, set by `setup.py`), uv runs its build backend to get it, and the repository chooses that build backend. Give `--lock` only for a repository that you trust, and not, for example, in continuous integration for pull requests from forks. The `[tool.bump-minimum-dependencies]` table cannot set `lock`, so a `pyproject.toml` that you do not trust cannot turn it on.
 
 - Using [dep-logic] allows bump-minimum-dependencies to handle a wide variety of requirements specifiers and perform logical operations to combine multiple requirements specifiers. For example, `>=4.1,<5` and `>=4.2` will be combined into `>=4.2,<5`.
 

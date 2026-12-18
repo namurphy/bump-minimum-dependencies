@@ -1332,8 +1332,8 @@ class BumpReport:
     lock_status : {"updated", "failed", "dry run"}, optional
         What happened to ``uv.lock``: whether ``uv lock`` updated it,
         failed, or was printed instead of run. `None` when ``uv.lock``
-        was not to be updated, because it is missing or was out of date
-        before the updates, ``--no-lock`` was given, or no update was
+        was not to be updated, because ``--lock`` was not given, it is
+        missing or was out of date before the updates, or no update was
         made.
 
     failure_reasons : mapping of `PlannedBump` to str, optional
@@ -2479,7 +2479,8 @@ class BumpMinimumDependencies:
         """
         Decide whether to update ``uv.lock`` after the updates.
 
-        ``uv.lock`` is updated only when it exists (see `lockfile`) and
+        ``uv.lock`` is updated only when ``--lock`` was given, it exists
+        (see `lockfile`), and
         ``uv lock --check`` says that it is up to date before any
         changes, so that a lockfile that was already
         out of date does not get unrelated changes.
@@ -2494,7 +2495,7 @@ class BumpMinimumDependencies:
         bool
             Whether to run ``uv lock`` after the updates.
         """
-        if self.inputs.no_lock or not self.lockfile.is_file():
+        if not self.inputs.lock or not self.lockfile.is_file():
             return False
         command = [*self.lock_command, "--check"]
         log_uv_command(command)
@@ -2554,11 +2555,11 @@ class BumpMinimumDependencies:
         example, when a single package has multiple requirements spread
         out over multiple lines.
 
-        When ``uv.lock`` (next to ``pyproject.toml``, or in the
-        workspace root for a workspace member) is up to date before the
-        updates (checked with ``uv lock --check``,
-        even for a dry run), ``uv lock`` is run once after them, unless
-        ``--no-lock`` was given or every update failed.
+        When ``--lock`` was given and ``uv.lock`` (next to
+        ``pyproject.toml``, or in the workspace root for a workspace
+        member) is up to date before the updates (checked with
+        ``uv lock --check``, even for a dry run), ``uv lock`` is run once
+        after them, unless every update failed.
 
         Parameters
         ----------

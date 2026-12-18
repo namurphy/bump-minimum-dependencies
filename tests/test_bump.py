@@ -963,6 +963,21 @@ def basic_bumper(
     return bump.BumpMinimumDependencies(Inputs(drop_months=24, cooldown_months=21))
 
 
+@pytest.fixture
+def locking_bumper(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> bump.BumpMinimumDependencies:
+    """Make a bumper like ``basic_bumper`` that also updates uv.lock."""
+    freezer.move_to("2026-01-01")
+    shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
+    monkeypatch.chdir(tmp_path)
+    return bump.BumpMinimumDependencies(
+        Inputs(drop_months=24, cooldown_months=21, lock=True)
+    )
+
+
 def test_plan(basic_bumper: bump.BumpMinimumDependencies) -> None:
     """Test that planning does not change pyproject.toml."""
     plan = basic_bumper.plan()
@@ -1141,12 +1156,12 @@ def fake_uv(monkeypatch: MonkeyPatch) -> FakeUv:
 
 
 def test_apply_updates_current_lockfile(
-    basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
+    locking_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
 ) -> None:
     """Test that an up-to-date uv.lock is checked first and updated last."""
     Path("uv.lock").touch()
 
-    report = basic_bumper.run()
+    report = locking_bumper.run()
 
     assert fake_uv.commands[0] == ["uv", "lock", "--check"]
     assert fake_uv.commands[-1] == ["uv", "lock"]
@@ -1160,7 +1175,7 @@ def test_apply_updates_current_lockfile(
 
 
 def test_apply_skips_outdated_lockfile(
-    basic_bumper: bump.BumpMinimumDependencies,
+    locking_bumper: bump.BumpMinimumDependencies,
     fake_uv: FakeUv,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1168,7 +1183,7 @@ def test_apply_skips_outdated_lockfile(
     Path("uv.lock").touch()
     fake_uv.lock_is_current = False
 
-    report = basic_bumper.run()
+    report = locking_bumper.run()
 
     assert fake_uv.lock_commands == [["uv", "lock", "--check"]]
     assert report.lock_status is None
@@ -1176,39 +1191,30 @@ def test_apply_skips_outdated_lockfile(
 
 
 def test_apply_without_lockfile(
-    basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
+    locking_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
 ) -> None:
     """Test that uv lock is not run when there is no uv.lock."""
-    report = basic_bumper.run()
+    report = locking_bumper.run()
 
     assert not fake_uv.lock_commands
     assert len(fake_uv.commands) == len(report.planned)
     assert report.lock_status is None
 
 
-def test_apply_no_lock(
-    tmp_path: Path,
-    monkeypatch: MonkeyPatch,
-    freezer,  # ruff:ignore[ANN001]
-    fake_uv: FakeUv,
+def test_apply_without_lock(
+    basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
 ) -> None:
-    """Test that no_lock leaves uv.lock alone."""
-    freezer.move_to("2026-01-01")
-    shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
-    (tmp_path / "uv.lock").touch()
-    monkeypatch.chdir(tmp_path)
-    bumper = bump.BumpMinimumDependencies(
-        Inputs(drop_months=24, cooldown_months=21, no_lock=True)
-    )
+    """Test that uv.lock is left alone by default, without running uv lock."""
+    Path("uv.lock").touch()
 
-    report = bumper.run()
+    report = basic_bumper.run()
 
     assert not fake_uv.lock_commands
     assert report.lock_status is None
 
 
 def test_apply_lock_fails(
-    basic_bumper: bump.BumpMinimumDependencies,
+    locking_bumper: bump.BumpMinimumDependencies,
     fake_uv: FakeUv,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1216,7 +1222,7 @@ def test_apply_lock_fails(
     Path("uv.lock").touch()
     fake_uv.lock_fails = True
 
-    report = basic_bumper.run()
+    report = locking_bumper.run()
 
     assert fake_uv.commands[-1] == ["uv", "lock"]
     assert report.lock_status == "failed"
@@ -1263,13 +1269,13 @@ def test_table_shows_category_names_literally(name: str) -> None:
 
 
 def test_apply_every_update_fails(
-    basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
+    locking_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv
 ) -> None:
     """Test that uv lock is not run when no update was made."""
     Path("uv.lock").touch()
     fake_uv.add_fails = True
 
-    report = basic_bumper.run()
+    report = locking_bumper.run()
 
     assert fake_uv.lock_commands == [["uv", "lock", "--check"]]
     assert report.failed == report.planned
@@ -1296,6 +1302,7 @@ def test_apply_lock_dry_run(
             drop_months=24,
             cooldown_months=21,
             dry_run=True,
+            lock=True,
         )
     )
 
@@ -1309,7 +1316,7 @@ def test_apply_lock_dry_run(
 
 
 def test_apply_updates_workspace_lockfile(
-    basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv, tmp_path: Path
+    locking_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv, tmp_path: Path
 ) -> None:
     """Test that a workspace member's updates lock the workspace root."""
     root = tmp_path.parent / f"{tmp_path.name}-root"
@@ -1317,9 +1324,9 @@ def test_apply_updates_workspace_lockfile(
     (root / "uv.lock").touch()
     fake_uv.workspace_dir = f"{root}\n"
 
-    report = basic_bumper.run()
+    report = locking_bumper.run()
 
-    assert basic_bumper.lockfile == root / "uv.lock"
+    assert locking_bumper.lockfile == root / "uv.lock"
     assert fake_uv.commands[0] == ["uv", "lock", "--check"]
     assert fake_uv.commands[-1] == ["uv", "lock"]
     assert report.lock_status == "updated"
@@ -1366,7 +1373,7 @@ def test_lockfile_updated_with_uv(tmp_path: Path, monkeypatch: MonkeyPatch) -> N
     uv = bump._uv_executable()
     subprocess.run([uv, "lock"], check=True)  # ruff:ignore[S603]
 
-    report = bump.BumpMinimumDependencies(Inputs()).run()
+    report = bump.BumpMinimumDependencies(Inputs(lock=True)).run()
 
     assert report.lock_status == "updated"
     assert not report.failed

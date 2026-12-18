@@ -223,13 +223,15 @@ def _source_description(ctx: click.Context, name: str) -> str:
     help="Instead of performing updates, print the uv commands that would be run.",
 )
 @click.option(
-    "--no-lock",
+    "--lock",
     default=False,
     is_flag=True,
     help=(
-        "Do not update uv.lock. By default, when the project's uv.lock (in the "
-        "workspace root, for a workspace member) exists and is up to date "
-        "before any changes, it is updated with `uv lock` after the updates."
+        "Also update uv.lock: when the project's uv.lock (in the workspace "
+        "root, for a workspace member) exists and is up to date before any "
+        "changes, update it with `uv lock` after the updates. `uv lock` may "
+        "run code from the project, so use this only for a project you "
+        "trust. Can only be given on the command line."
     ),
 )
 @click.option(
@@ -313,7 +315,7 @@ def main(  # ruff:ignore[PLR0913]
     skip_group: tuple[str, ...] | list[str],
     skip_extra: tuple[str, ...] | list[str],
     dry_run: bool,
-    no_lock: bool,
+    lock: bool,
     bump_markers: bool,
     require_wheels: bool,
     wheel_platform: tuple[str, ...] | list[str],
@@ -341,10 +343,10 @@ def main(  # ruff:ignore[PLR0913]
     by a URL, and packages with an entry in `[tool.uv.sources]` are
     skipped.
 
-    When the project's uv.lock (in the workspace root, for a workspace
-    member) exists and is up to date before any changes, `uv lock` is run
-    after the updates so that uv.lock stays up to date (unless --no-lock
-    is given).
+    uv.lock is not updated unless --lock is given. Then, when the
+    project's uv.lock (in the workspace root, for a workspace member)
+    exists and is up to date before any changes, `uv lock` is run after
+    the updates so that uv.lock stays up to date.
 
     The exit status is 1 when any `uv add` or `uv lock` command fails, or
     when a requirement is not updated because its package has more than one
@@ -359,7 +361,7 @@ def main(  # ruff:ignore[PLR0913]
     Options can also be set in the [tool.bump-minimum-dependencies] table
     of pyproject.toml, with keys named like the options without their
     leading dashes (such as `drop-months = 36` or `skip-package =
-    ["numpy"]`), except --pyproject-file and --dry-run. Options given on
+    ["numpy"]`), except --pyproject-file, --dry-run and --lock. Options given on
     the command line take precedence over the table, and a list given on
     the command line replaces the table's list. The table can also set
     drop-months and cooldown-months for all dependency groups or extras,
@@ -406,7 +408,7 @@ def main(  # ruff:ignore[PLR0913]
         skip_package=skip_package,
         verbosity=level,
         dry_run=dry_run,
-        no_lock=no_lock,
+        lock=lock,
         bump_markers=bump_markers,
         require_wheels=require_wheels,
         wheel_platform=wheel_platform,

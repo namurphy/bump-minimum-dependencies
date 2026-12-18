@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A CLI (`bump-minimum-dependencies`, entry point `bump_minimum_dependencies.main:main`) that raises the lower bounds of requirements in a `pyproject.toml` based on how long ago each minor release first appeared on PyPI, in the spirit of SPEC 0.
 It changes `pyproject.toml` only by shelling out to `uv add --frozen`; it never writes the TOML itself.
-When the project's `uv.lock` exists (`BumpMinimumDependencies.lockfile`: the workspace root's for a workspace member, from `uv workspace dir`, or else the one next to `pyproject.toml`) and `uv lock --check` passes before any change, it then runs `uv lock` once (unless `--no-lock`, `Inputs.no_lock`).
+With `--lock` (`Inputs.lock`), when the project's `uv.lock` exists (`BumpMinimumDependencies.lockfile`: the workspace root's for a workspace member, from `uv workspace dir`, or else the one next to `pyproject.toml`) and `uv lock --check` passes before any change, it then runs `uv lock` once.
+Locking is opt-in, and `--lock` is in `config.NOT_SETTABLE` so that the `[tool.bump-minimum-dependencies]` table cannot turn it on, because `uv lock` can run the build backend chosen by the repository (for dynamic metadata), which is unsafe for a repository that isn't trusted.
 It runs the uv installed with the package (from `uv.find_uv_bin()`, falling back to `uv` on `PATH`), and adds `--project=<dir>` when `--pyproject-file` is not in the current directory.
 
 ## Commands
@@ -23,7 +24,7 @@ nox -s build
 nox -s run -- --dry-run                  # run the CLI on this repo's pyproject.toml
 ```
 
-Without `--dry-run`, `nox -s run` really bumps this repository's own `pyproject.toml`, and relocks its `uv.lock`.
+Without `--dry-run`, `nox -s run` really bumps this repository's own `pyproject.toml`, and with `-- --lock` also relocks its `uv.lock`.
 
 To skip nox for quick iteration: `uv run pytest tests/test_bump.py -k plasmapy`.
 
@@ -84,8 +85,8 @@ To compare runs before and after a change to the code without the date also chan
     Periods set for an undefined group or extra are ignored with a warning (`_warn_undefined_windows()`).
     Its `plan()` returns a `PlannedBump` (original requirement, new requirement, group or extra) for every update without changing anything, in category order and, within a category, sorted by package name and then requirement (so that the summary table is the same from run to run), and `apply(plan)` runs a separate `uv add --frozen [--group=X | --optional=X] <req>` for each one, or prints the commands with `--dry-run`.
     When one `uv add` fails, it logs the command and uv's captured error output (without a Python traceback), continues with the rest, and returns the failures. uv commands that change files run through `_run_uv()`, which returns a one-line reason for a failure (`_uv_error_summary()`); `BumpReport.failure_reasons` holds the reason for each failed update, and the summary table shows them as numbered notes under the table.
-    Before the `uv add` commands, `_should_lock()` runs `uv lock --check` (also for a dry run) when `uv.lock` exists; if it passes and at least one update succeeded, `_lock()` runs (or, with `--dry-run`, prints) `uv lock` afterwards.
-    `run()` does both and returns a `BumpReport`, whose `lock_status` (`"updated"`, `"failed"`, `"dry run"`, or `None` when the lockfile wasn't to be updated) becomes the caption of the summary table that `main()` prints on stderr.
+    Before the `uv add` commands, `_should_lock()` runs `uv lock --check` (also for a dry run) when `--lock` was given and `uv.lock` exists; if it passes and at least one update succeeded, `_lock()` runs (or, with `--dry-run`, prints) `uv lock` afterwards.
+    `run()` does both and returns a `BumpReport`, whose `lock_status` (`"updated"`, `"failed"`, `"dry run"`, or `None` when the lockfile wasn't to be updated, including when `--lock` wasn't given) becomes the caption of the summary table that `main()` prints on stderr.
     When nothing is to be updated or skipped, `main()` prints a line that lists the categories checked instead.
     `main()` exits with status 1 unless `BumpReport.succeeded` (no `uv add` or `uv lock` failed).
 - `wheels.py` decides whether a release has wheels for a set of `WheelTarget`s (a CPython minor version and a named platform from `PLATFORMS`).
@@ -114,7 +115,8 @@ To compare runs before and after a change to the code without the date also chan
 - Tests that run `BumpMinimumDependencies.run()` or `apply()` without real uv replace `subprocess.run`.
   The replacement must return a `subprocess.CompletedProcess`, because finding the lockfile (`BumpMinimumDependencies.lockfile`) runs `uv workspace dir` and reads its output.
   The `fake_uv` fixture in `tests/test_bump.py` (`FakeUv`) records the commands, except `uv workspace dir`, and can make `uv lock --check`, `uv lock` or `uv add` fail.
-  The `tests/data/` cases have no `uv.lock`, so `uv lock` never runs there.
+  The `locking_bumper` fixture is like `basic_bumper` but with `Inputs(lock=True)`.
+  The `tests/data/` cases have no `uv.lock` and don't give `lock`, so `uv lock` never runs there.
 - pytest runs with `--doctest-modules` (set by `tool.pytest.ini_options.addopts` in `pyproject.toml`), so docstring examples in `src/` are executed, by `nox -s test` and by plain `uv run pytest` alike.
 
 ## Conventions
