@@ -198,9 +198,7 @@ bump-minimum-dependencies --require-wheels
   uv run --isolated --resolution=lowest-direct --python=3.13 --group=test pytest
   ```
 
-- This tool invokes `uv add --frozen` to update dependencies in `pyproject.toml` without syncing virtual environments. Requirements may be normalized upon updates.
-
-- This tool does not update `uv.lock` unless `--lock` is given. Then, if `uv.lock` is up to date before any changes, this tool runs `uv lock` once after the updates. For a member of a uv workspace, this is the `uv.lock` in the workspace root.
+- Dependencies in `pyproject.toml` are updated with `uv add --frozen`, which may normalize the requirements. Virtual environments are not synced, and `uv.lock` is updated only with `--lock`: if it is up to date before any changes, `uv lock` is run once after the updates. For a member of a uv workspace, this is the `uv.lock` in the workspace root.
 
   **Warning:** With `--lock`, even for a dry run, uv can run code from the repository: when the metadata of the project or of a local dependency is dynamic (for example, set by `setup.py`), uv runs its build backend. Use `--lock` only for a repository that you trust, and not, for example, in continuous integration for pull requests from forks.
 
