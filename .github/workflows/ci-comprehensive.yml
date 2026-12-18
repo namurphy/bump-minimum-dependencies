@@ -1,0 +1,55 @@
+# Run the tests on macOS and Windows for each supported version of
+# Python. ci.yml already runs them on Ubuntu for each version, so
+# ubuntu-latest is left out of this matrix.
+#
+# This workflow runs only when started by hand (workflow_dispatch), and
+# only on main: started on another branch, its jobs are skipped.
+#
+# The tests are defined in noxfile.py. After installing uv, they can be
+# run locally with
+#
+#    uvx nox -s 'test-<python_version>'
+
+name: CI (comprehensive)
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+
+  tests:
+    name: test-${{ matrix.python }} (${{ matrix.os }})
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+
+      matrix:
+        os:
+        - macos-latest
+        - windows-latest
+        python:
+        - '3.13'
+        - '3.14'
+        - '3.15'
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        persist-credentials: false
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      with:
+        activate-environment: true
+        enable-cache: true
+        cache-suffix: test-${{ matrix.python }}
+    - run: uv pip install . --group dev
+
+    - name: Run the tests
+      run: uv run noxfile.py -s 'test-${{ matrix.python }}'
