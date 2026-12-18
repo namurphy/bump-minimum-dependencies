@@ -23,7 +23,8 @@ Usage: bump-minimum-dependencies [OPTIONS]
   This tool updates pyproject.toml via `uv add --frozen` to drop support for
   minor versions of package dependencies based on the time since the minor
   version was first released, where package versions may be given by
-  `<MAJOR>.<MINOR>` or `<MAJOR>.<MINOR>.<MICRO>`. Exact version specifiers and
+  `<MAJOR>.<MINOR>` or `<MAJOR>.<MINOR>.<MICRO>`. Further parts, as in
+  `4.11.0.86`, are treated like micro releases. Exact version specifiers and
   upper limits are preserved.
 
   For pre-1.0 version numbers or when a `<MAJOR>.<MINOR>` release has numerous
