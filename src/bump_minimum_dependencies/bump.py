@@ -1452,9 +1452,11 @@ class BumpReport:
         list of str
             The cells.
         """
+        # Names of groups and extras come from pyproject.toml, so they
+        # are escaped so that they are not interpreted as rich markup.
         cells = [
-            row.category.label,
-            row.original.name,
+            escape(row.category.label),
+            escape(row.original.name),
             escape(str(row.original.specifier) or "any"),
         ]
         if isinstance(row, SkippedRequirement):
