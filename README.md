@@ -20,47 +20,28 @@ Usage: bump-minimum-dependencies [OPTIONS]
 
   Bump minimum versions of dependencies in pyproject.toml.
 
-  This tool updates pyproject.toml via `uv add --frozen` to drop support for
-  minor versions of package dependencies based on the time since the minor
-  version was first released, where package versions may be given by
-  `<MAJOR>.<MINOR>` or `<MAJOR>.<MINOR>.<MICRO>`. Versions with more parts,
+  Lower bounds are raised with `uv add --frozen`, based on the time since each
+  minor release first appeared on PyPI. Versions with more than three parts,
   such as `4.11.0.86`, belong to the minor series given by their first two
-  parts. Exact version specifiers and upper limits are preserved.
+  parts. Exact version specifiers and upper limits are preserved. For pre-1.0
+  versions, and minor releases with numerous micro releases, the micro version
+  is also bumped, to the last one before the drop date.
 
-  For pre-1.0 version numbers or when a `<MAJOR>.<MINOR>` release has numerous
-  micro releases, `<MICRO>` will be bumped to the last micro release prior to
-  the drop date.
+  Requirements are skipped if they have markers (unless --bump-markers is
+  given), are given by a URL, are for the project itself or a package in
+  `[tool.uv.sources]`, conflict with the new minimum version, or would have
+  multiple `!=` exclusions when combined with it.
 
-  Existing requirements will not be changed when the new minimum version is
-  incompatible with old requirements, a requirement has markers (unless
-  --bump-markers is given), or there are multiple `!=` exclusions in the
-  combined requirement. Requirements for the project itself, requirements
-  given by a URL, and packages with an entry in `[tool.uv.sources]` are
-  skipped.
+  The exit status is 1 when `uv add` or `uv lock` fails, or when a requirement
+  is not updated because its package has more than one entry in the same
+  category. Other skipped requirements don't change it.
 
-  uv.lock is not updated unless --lock is given. Then, when the project's
-  uv.lock (in the workspace root, for a workspace member) exists and is up to
-  date before any changes, `uv lock` is run after the updates so that uv.lock
-  stays up to date.
-
-  The exit status is 1 when any `uv add` or `uv lock` command fails, or when a
-  requirement is not updated because its package has more than one entry in
-  the same category, which `uv add` cannot handle. Requirements that are
-  skipped for other reasons, such as when PyPI lists no releases of their
-  package, are listed as skipped in the summary table, and don't change the
-  exit status.
-
-  "Groups" refers to dependency groups while "extras" refers to categories of
-  optional dependencies.
+  "Groups" are dependency groups, and "extras" are optional dependencies.
 
   Options can also be set in the [tool.bump-minimum-dependencies] table of
-  pyproject.toml, with keys named like the options without their leading
-  dashes (such as `drop-months = 36` or `skip-package = ["numpy"]`), except
-  --pyproject-file, --dry-run and --lock. Options given on the command line
-  take precedence over the table, and a list given on the command line
-  replaces the table's list. The table can also set drop-months and cooldown-
-  months for all dependency groups or extras, or for one of them, which then
-  take precedence over the command line.
+  pyproject.toml, except --pyproject-file, --dry-run and --lock. Command line
+  options take precedence over the table, except over drop-months and
+  cooldown-months set there for groups or extras.
 
 Options:
   --no-config                     Ignore the [tool.bump-minimum-dependencies]
