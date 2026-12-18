@@ -27,6 +27,12 @@ on:
 
 permissions: {}
 
+# Cancel the previous run for a pull request when it gets new commits.
+# Other runs each get their own group, so they are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
 
   checks:
