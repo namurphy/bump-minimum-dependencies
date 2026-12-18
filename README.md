@@ -188,9 +188,18 @@ bump-minimum-dependencies --require-wheels
 
 ## Usage notes
 
-- Please review and test all updates to `pyproject.toml` before accepting them.
+- Review and test the updates before accepting them. Minimum versions are chosen from release dates, so a project may not work with them, or they may conflict with each other. Using uv's `lowest-direct` [resolution strategy]:
 
-  - Use uv's `lowest-direct` [resolution strategy] to run tests in an environment containing the minimum versions of direct dependencies.
+  ```shell
+  # Preview the updates without making them
+  bump-minimum-dependencies --dry-run
+
+  # After updating, check that the minimum versions can be installed together
+  uv lock --resolution=lowest-direct --dry-run
+
+  # Run the tests with the minimum versions, on the lowest supported Python version
+  uv run --isolated --resolution=lowest-direct --python=3.13 --group=test pytest
+  ```
 
 - This tool invokes `uv add --frozen` to update dependencies in `pyproject.toml` without syncing virtual environments. Requirements may be normalized upon updates.
 
@@ -215,8 +224,6 @@ When a release has no wheel for a platform and Python version, it has to be buil
 When `project.requires-python` is set, the summary table has a "Wheels" column that says which platforms each new minimum version has no wheels for, even without `--require-wheels`. It doesn't cover free-threaded builds.
 
 ## Limitations and caveats
-
-- This tool does not guarantee that an environment can be created that includes the minimum allowed versions of all direct dependencies, but this can be tested with `uv lock --resolution=lowest-direct --dry-run`.
 
 - Release dates always come from [PyPI](https://pypi.org), even when the project uses another package index, such as one given by `[tool.uv.index]` or `UV_DEFAULT_INDEX`. The names of privately hosted packages are therefore sent to PyPI, and if an unrelated package on PyPI has the same name, its releases determine the new minimum version. To prevent this, use `--skip-package` for each of these packages, or give each an entry in `[tool.uv.sources]`.
 
