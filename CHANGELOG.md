@@ -2,7 +2,7 @@
 
 This file lists the major changes to `bump-minimum-dependencies` in each release, most recent first.
 
-## v0.6.0 (2026-12-18)
+## v0.6.0 (2026-12-19)
 
 ### New features
 
