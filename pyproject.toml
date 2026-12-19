@@ -49,7 +49,7 @@ dev = [
 
 [tool.uv]
 build-backend.source-exclude = [ ".ruff_cache" ]  # uv_build does not read .gitignore
-build-backend.source-include = [ "tests/**" ]
+build-backend.source-include = [ "CHANGELOG.md", "tests/**" ]
 
 [tool.ruff]
 target-version = "py313"
