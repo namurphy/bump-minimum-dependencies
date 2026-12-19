@@ -24,9 +24,8 @@ To install it as a command, run `uv tool install bump-minimum-dependencies`.
 ## Examples
 
 ```shell
-# Bump project dependencies, extras, and dependency groups, using any settings in
-# [tool.bump-minimum-dependencies] and the defaults for the rest, including a drop
-# period of 24 months and a cooldown period of 21 months
+# Bump project dependencies, extras, and dependency groups, defaulting to a drop 
+# period of 24 months and a cooldown period of 21 months. 
 bump-minimum-dependencies
 
 # Bump only plasmapy
