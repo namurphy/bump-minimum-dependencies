@@ -1,5 +1,5 @@
 # /// script
-# python_version = ">=3.13"
+# requires-python = ">=3.13"
 # dependencies = [
 #     "nox[uv]>=2026.8.17",
 #     "nox-uv>=0.8",
