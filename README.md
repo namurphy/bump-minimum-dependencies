@@ -151,6 +151,9 @@ Options:
 
 ## Exit codes
 
+<details>
+<summary>Exit codes and their meanings</summary>
+
 | Code | Meaning                                                 |
 | ---- | ------------------------------------------------------- |
 | 0    | Success, including when nothing needs to be updated     |
@@ -163,6 +166,8 @@ Options:
 | 7    | PyPI could not be reached, or gave an unusable response |
 
 When several apply, the lowest nonzero code is used.
+
+</details>
 
 ## Configuration in `pyproject.toml`
 
