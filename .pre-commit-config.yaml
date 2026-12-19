@@ -31,7 +31,6 @@ repos:  # https://pre-commit.com/#adding-pre-commit-plugins-to-your-project
   - id: check-illegal-windows-names
   - id: name-tests-test
     args: [--pytest-test-first]
-    exclude: src/plasmapy/tests/_helpers/.*
   - id: detect-private-key
   - id: fix-byte-order-marker
   - id: mixed-line-ending
