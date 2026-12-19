@@ -39,3 +39,9 @@ class ExitStatus(enum.IntEnum):
     A package that needs updating has more than one entry in the same
     category, which ``uv add`` cannot update.
     """
+
+    PYPI_UNAVAILABLE = 7
+    """
+    A request to PyPI failed, other than because the package is not on
+    PyPI, so its requirements were not checked.
+    """

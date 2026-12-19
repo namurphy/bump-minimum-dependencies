@@ -274,6 +274,10 @@ UV_ADD_FAILURE = bump.PlannedBump(
 MULTIPLE_ENTRIES = bump.PlannedBump(
     Requirement("scipy>=1.8"), "scipy>=1.14", bump.Category(), problem="2 entries"
 )
+PYPI_UNAVAILABLE = bump.SkippedRequirement(
+    Requirement("a"), bump.Category(), "offline", ExitStatus.PYPI_UNAVAILABLE
+)
+NO_RELEASES = bump.SkippedRequirement(Requirement("b"), bump.Category(), "no releases")
 
 
 @pytest.mark.parametrize(
@@ -300,6 +304,23 @@ MULTIPLE_ENTRIES = bump.PlannedBump(
             bump.BumpReport(failed=(MULTIPLE_ENTRIES,), dry_run=True),
             ExitStatus.MULTIPLE_ENTRIES,
             id="multiple entries",
+        ),
+        pytest.param(
+            bump.BumpReport(
+                failed=(MULTIPLE_ENTRIES,), skipped=(NO_RELEASES, PYPI_UNAVAILABLE)
+            ),
+            ExitStatus.MULTIPLE_ENTRIES,
+            id="multiple entries and PyPI unavailable",
+        ),
+        pytest.param(
+            bump.BumpReport(skipped=(NO_RELEASES, PYPI_UNAVAILABLE)),
+            ExitStatus.PYPI_UNAVAILABLE,
+            id="PyPI unavailable",
+        ),
+        pytest.param(
+            bump.BumpReport(skipped=(NO_RELEASES,)),
+            ExitStatus.SUCCESS,
+            id="no releases",
         ),
     ],
 )

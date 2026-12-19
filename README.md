@@ -136,7 +136,7 @@ Options:
   --version                       Show the version and exit.
   --help                          Show this message and exit.
 
-  Exit status (the lowest of 1 to 6 that applies):
+  Exit status (the lowest of 1 to 7 that applies):
     0  Success, including when nothing needs to be updated.
     1  Any other error.
     2  Invalid options.
@@ -144,6 +144,7 @@ Options:
     4  `uv add` failed.
     5  `uv lock` failed.
     6  A package has more than one entry in the same category.
+    7  PyPI could not be reached, or gave an unusable response.
 
   For more details, see README.md:
   https://github.com/heliophysicsPy/bump-minimum-dependencies#readme

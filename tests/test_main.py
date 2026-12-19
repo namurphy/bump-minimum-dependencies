@@ -8,6 +8,7 @@ from pathlib import Path
 
 import click
 import pytest
+import requests
 from _pytest.monkeypatch import MonkeyPatch
 from click.testing import CliRunner
 
@@ -254,6 +255,53 @@ def test_cli_exit_status_nothing_to_update(
     result = CliRunner().invoke(main, ["--today=2026-01-01"])
     assert result.exit_code == 0, result.output
     assert "No requirements need updating" in result.stderr
+
+
+def _response(status_code: int) -> requests.Response:
+    """Make a response whose body is not JSON."""
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = b"<html>"
+    return response
+
+
+@pytest.mark.parametrize(
+    ("result_for_scipy", "exit_code"),
+    [
+        pytest.param(requests.ConnectionError(), 7, id="offline"),
+        pytest.param(_response(503), 7, id="server error"),
+        pytest.param(_response(200), 7, id="not JSON"),
+        pytest.param(_response(404), 0, id="not on PyPI"),
+    ],
+)
+def test_cli_exit_status_pypi_unavailable(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    result_for_scipy: requests.Response | Exception,
+    exit_code: int,
+) -> None:
+    """Test the exit status when a request fails, and that others are still used."""
+    recorded_get = requests.Session.get
+
+    def get(
+        self: requests.Session,
+        url: str,
+        **kwargs: typing.Any,  # ruff:ignore[ANN401]
+    ) -> requests.Response:
+        if "scipy" not in url:
+            return recorded_get(self, url, **kwargs)
+        if isinstance(result_for_scipy, Exception):
+            raise result_for_scipy
+        return result_for_scipy
+
+    monkeypatch.setattr(requests.Session, "get", get)
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "a"\ndependencies = ["numpy>=1.22", "scipy>=1.8"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", "--today=2026-01-01"])
+    assert result.exit_code == exit_code, result.output
+    assert result.stdout.startswith("uv add --frozen 'numpy>=")
 
 
 def test_cli_pyproject_file_name(tmp_path: Path) -> None:

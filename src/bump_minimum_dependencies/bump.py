@@ -26,6 +26,7 @@ import shutil
 import subprocess
 from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from http import HTTPStatus
 from pathlib import Path
 from typing import Literal, Self, TypedDict
 
@@ -1292,11 +1293,16 @@ class SkippedRequirement:
 
     reason : str
         Why it was skipped.
+
+    exit_status : `~bump_minimum_dependencies.exit_status.ExitStatus`, optional
+        The exit status that skipping it calls for, which is
+        `ExitStatus.SUCCESS` unless the requirement could not be checked.
     """
 
     original: Requirement
     category: Category
     reason: str
+    exit_status: ExitStatus = ExitStatus.SUCCESS
 
 
 class _WheelStatus(TypedDict, total=False):
@@ -1348,8 +1354,9 @@ class BumpReport:
 
     skipped : tuple of `SkippedRequirement`, optional
         The requirements that were not updated because no new
-        requirement could be found for them. They don't make the run
-        fail.
+        requirement could be found for them. They change `exit_status`
+        only when their `SkippedRequirement.exit_status` says so, and
+        don't change `succeeded`.
 
     category_dates : tuple of tuples, optional
         The label, drop date and cooldown date of each category whose
@@ -1401,7 +1408,8 @@ class BumpReport:
         }
         if self.lock_status == "failed":
             statuses.add(ExitStatus.UV_LOCK_FAILED)
-        return min(statuses, default=ExitStatus.SUCCESS)
+        statuses.update(skipped.exit_status for skipped in self.skipped)
+        return min(statuses - {ExitStatus.SUCCESS}, default=ExitStatus.SUCCESS)
 
     def _rows(self) -> list[PlannedBump | SkippedRequirement]:
         """
@@ -1938,6 +1946,7 @@ class BumpMinimumDependencies:
         """
         if category is None:
             category = Category()
+        exit_status = ExitStatus.SUCCESS
         try:
             return get_new_requirement_for_package(
                 requirement=requirement,
@@ -1950,12 +1959,17 @@ class BumpMinimumDependencies:
             reason = str(exc)
         except requests.HTTPError as exc:
             reason = f"Cannot retrieve metadata from PyPI ({exc})."
+            # A package that is not on PyPI is not a problem with PyPI.
+            if exc.response is None or exc.response.status_code != HTTPStatus.NOT_FOUND:
+                exit_status = ExitStatus.PYPI_UNAVAILABLE
         except requests.exceptions.JSONDecodeError:
             reason = "Cannot decode JSON metadata from PyPI."
+            exit_status = ExitStatus.PYPI_UNAVAILABLE
         except requests.RequestException as exc:
             # Connection errors and timeouts, for example when offline. Their
             # messages and tracebacks are long and the same for every package.
             reason = f"Cannot reach PyPI ({type(exc).__name__})."
+            exit_status = ExitStatus.PYPI_UNAVAILABLE
         # Catch all other exceptions since if a package cannot be updated
         # for whatever reason, it should be skipped with a warning issued.
         except Exception as exc_info:  # ruff:ignore[BLE001]
@@ -1970,7 +1984,9 @@ class BumpMinimumDependencies:
         logger.warning(
             f"{self._cannot_update(requirement, category)} {reason} Skipping."
         )
-        self.skipped.append(SkippedRequirement(requirement, category, reason))
+        self.skipped.append(
+            SkippedRequirement(requirement, category, reason, exit_status)
+        )
         return None
 
     def _quiet_new_requirement(

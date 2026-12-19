@@ -129,7 +129,7 @@ def _source_description(ctx: click.Context, name: str) -> str:
     },
     # "\b" stops click from rewrapping a paragraph, which could split the URL.
     epilog=(
-        "\b\nExit status (the lowest of 1 to 6 that applies):\n"
+        "\b\nExit status (the lowest of 1 to 7 that applies):\n"
         "  0  Success, including when nothing needs to be updated.\n"
         "  1  Any other error.\n"
         "  2  Invalid options.\n"
@@ -137,6 +137,7 @@ def _source_description(ctx: click.Context, name: str) -> str:
         "  4  `uv add` failed.\n"
         "  5  `uv lock` failed.\n"
         "  6  A package has more than one entry in the same category.\n"
+        "  7  PyPI could not be reached, or gave an unusable response.\n"
         "\n"
         "\b\nFor more details, see README.md:\n"
         "https://github.com/heliophysicsPy/bump-minimum-dependencies#readme"
