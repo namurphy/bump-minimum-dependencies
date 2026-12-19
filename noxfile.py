@@ -89,7 +89,7 @@ def ty(session: nox.Session) -> None:
     session.run("ty", "check", ".", *args)
 
 
-@nox.session(python=supported_python_versions)
+@nox.session(python=maxpython)
 def build(session: nox.Session) -> None:
     """Build the package."""
     session.run("uv", "build", "--verbose", *session.posargs)
