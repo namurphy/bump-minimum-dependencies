@@ -24,7 +24,8 @@ To install it as a command, run `uv tool install bump-minimum-dependencies`.
 ## Examples
 
 ```shell
-# Bump project dependencies, extras, and dependency groups with the default settings
+# Bump project dependencies, extras, and dependency groups, using any settings in
+# [tool.bump-minimum-dependencies] and the defaults for the rest
 bump-minimum-dependencies
 
 # Bump only plasmapy
