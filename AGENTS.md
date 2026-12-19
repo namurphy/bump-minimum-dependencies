@@ -129,3 +129,5 @@ The modules, with the constraints that are easy to miss:
   mdformat keeps these line breaks.
 - Update `CHANGELOG.md` in pull requests that change the API (such as command line options or `[tool.bump-minimum-dependencies]` settings) or make other major changes that end users would care about, but not for minor changes.
   Add a succinct bullet point to the section for the upcoming release.
+- Publishing a GitHub release runs `.github/workflows/publish.yml`, which uploads the package to PyPI.
+  It fails unless the release's tag is `v` followed by `project.version` in `pyproject.toml`, so update the version first.
