@@ -43,6 +43,14 @@ jobs:
       with:
         enable-cache: false  # avoid cache poisoning of release builds
 
+    - name: Check that the tag matches the package version
+      run: |
+        version="$(uv version --short)"
+        if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+          echo "::error::The tag is $GITHUB_REF_NAME, but the version in pyproject.toml is $version."
+          exit 1
+        fi
+
     - name: Build package
       run: uv run noxfile.py -s build
 
