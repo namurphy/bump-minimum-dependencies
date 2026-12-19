@@ -232,12 +232,6 @@ When `project.requires-python` is set, the summary table has a "Wheels" column t
 
 - This tool does not update `build-system.requires`. Requirements with markers (such as `'setuptools; python_version > "3.11"'`) are only updated with `--bump-markers`, and only when the package has one requirement in that category. uv may then rewrite the marker into an equivalent form, such as `platform_system == "Windows"` into `sys_platform == 'win32'`.
 
-## Feature requests and bug reports
-
-To make a feature request, please [raise an issue].
-
-If you discover a bug, please [raise an issue] with a minimal reproducible example (i.e., the `pyproject.toml` file and the `bump-minimum-dependencies` command that was used).
-
 ## Related projects
 
 - [scientific-python/spec0-action](https://github.com/scientific-python/spec0-action) — a GitHub action to create quarterly pull requests to perform SPEC 0 updates using a published drop schedule. Unlike `bump-minimum-dependencies`, this tool distinguishes between SPEC 0 core packages and other packages.
@@ -253,6 +247,12 @@ If you discover a bug, please [raise an issue] with a minimal reproducible examp
 ## Changelog
 
 See [`CHANGELOG.md`] for the major changes in each release.
+
+## Feature requests and bug reports
+
+To make a feature request, please [raise an issue].
+
+If you discover a bug, please [raise an issue] with a minimal reproducible example (i.e., the `pyproject.toml` file and the `bump-minimum-dependencies` command that was used).
 
 [dep-logic]: https://github.com/pdm-project/dep-logic
 [nep 29]: https://numpy.org/neps/nep-0029-deprecation_policy.html
