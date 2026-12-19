@@ -47,6 +47,10 @@ dev = [
   "ty>=0.0.69",
 ]
 
+[tool.uv]
+build-backend.source-exclude = [ ".ruff_cache" ]  # uv_build does not read .gitignore
+build-backend.source-include = [ "tests/**" ]
+
 [tool.ruff]
 target-version = "py313"
 namespace-packages = [ ".github/workflows" ]
