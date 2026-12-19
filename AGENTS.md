@@ -13,6 +13,7 @@ It runs the uv installed with the package (from `uv.find_uv_bin()`, falling back
 ## Commands
 
 The checks are nox sessions (the CI matrix in `.github/workflows/ci.yml` runs the same ones).
+That workflow runs only on Ubuntu; `.github/workflows/ci-comprehensive.yml` runs the tests on macOS and Windows, but only when started by hand on `main`.
 `noxfile.py` carries inline script metadata, so it can run without nox installed:
 
 ```shell
