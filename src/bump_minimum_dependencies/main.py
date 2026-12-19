@@ -17,6 +17,7 @@ from bump_minimum_dependencies.config import (
     category_windows_from_table,
     settings_from_table,
 )
+from bump_minimum_dependencies.exit_status import ExitStatus
 from bump_minimum_dependencies.inputs import (
     DEFAULT_COOLDOWN_MONTHS,
     DEFAULT_DROP_MONTHS,
@@ -43,6 +44,12 @@ _LOGGING_LEVELS: dict[str, Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICA
     "error": "ERROR",
     "critical": "CRITICAL",
 }
+
+
+class _InvalidOptionsError(click.ClickException):
+    """Invalid options, shown without a traceback."""
+
+    exit_code = ExitStatus.INVALID_OPTIONS
 
 
 def _read_tool_table(
@@ -119,6 +126,7 @@ def _source_description(ctx: click.Context, name: str) -> str:
         "\b\nExit status (the lowest of 1 to 6 that applies):\n"
         "  0  Success, including when nothing needs to be updated.\n"
         "  1  Any other error.\n"
+        "  2  Invalid options.\n"
         "  4  `uv add` failed.\n"
         "  5  `uv lock` failed.\n"
         "  6  A package has more than one entry in the same category.\n"
@@ -356,7 +364,7 @@ def main(  # ruff:ignore[PLR0913]
 
     if free_threaded and not require_wheels:
         msg = "--free-threaded needs --require-wheels."
-        raise click.ClickException(msg)
+        raise _InvalidOptionsError(msg)
 
     if cooldown_months > drop_months:
         cooldown_months_was_provided: bool = ctx.get_parameter_source(
@@ -369,7 +377,7 @@ def main(  # ruff:ignore[PLR0913]
                 f"--drop-months={drop_months}"
                 f"{_source_description(ctx, 'drop_months')}."
             )
-            raise click.ClickException(msg)
+            raise _InvalidOptionsError(msg)
         cooldown_months = min(cooldown_months, drop_months)
 
     inputs = Inputs(
@@ -398,6 +406,8 @@ def main(  # ruff:ignore[PLR0913]
 
     try:
         bump_minimum_dependencies = bump.BumpMinimumDependencies(inputs=inputs)
+    except (bump.InvalidSelectionError, bump.UnsupportedFileError) as exc:
+        raise _InvalidOptionsError(str(exc)) from exc
     except (FileNotFoundError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
 

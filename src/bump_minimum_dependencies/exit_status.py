@@ -16,6 +16,12 @@ class ExitStatus(enum.IntEnum):
     SUCCESS = 0
     """Every update was made, or nothing needed to be updated."""
 
+    INVALID_OPTIONS = 2
+    """
+    The options are invalid, or inconsistent with each other or with
+    ``pyproject.toml``. This is the status that click uses.
+    """
+
     UV_ADD_FAILED = 4
     """A ``uv add`` command failed."""
 

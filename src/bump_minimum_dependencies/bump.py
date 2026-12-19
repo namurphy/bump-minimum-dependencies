@@ -9,6 +9,7 @@ __all__ = [
     "NoSupportedReleasesError",
     "PlannedBump",
     "SkippedRequirement",
+    "UnsupportedFileError",
     "combine_requirements",
     "get_new_requirement_for_package",
     "requirement_already_included",
@@ -73,6 +74,10 @@ class InvalidSelectionError(ValueError):
     When the selected dependency groups or extras are inconsistent
     with `pyproject.toml` or with each other.
     """
+
+
+class UnsupportedFileError(ValueError):
+    """When the file to update is not named ``pyproject.toml``."""
 
 
 class BrokenSpecifierError(Exception):
@@ -1665,7 +1670,7 @@ class BumpMinimumDependencies:
                 f"Cannot update {inputs.pyproject_file}: uv add can only "
                 f"change a file named pyproject.toml."
             )
-            raise ValueError(msg)
+            raise UnsupportedFileError(msg)
 
         try:
             self.pyproject: PyProject = PyProject(inputs.pyproject_file)

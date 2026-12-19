@@ -139,6 +139,7 @@ Options:
   Exit status (the lowest of 1 to 6 that applies):
     0  Success, including when nothing needs to be updated.
     1  Any other error.
+    2  Invalid options.
     4  `uv add` failed.
     5  `uv lock` failed.
     6  A package has more than one entry in the same category.

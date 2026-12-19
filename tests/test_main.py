@@ -99,7 +99,7 @@ def test_cli_undefined_group() -> None:
     result = CliRunner().invoke(
         main, [f"--pyproject-file={pyproject}", "--only-group=undefined", "--dry-run"]
     )
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_OPTIONS
     assert "undefined" in result.output
 
 
@@ -261,7 +261,7 @@ def test_cli_pyproject_file_name(tmp_path: Path) -> None:
     other = tmp_path / "other.toml"
     shutil.copy(BASIC_DATA / "pyproject.toml", other)
     result = CliRunner().invoke(main, [f"--pyproject-file={other}", "--dry-run"])
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_OPTIONS
     assert "can only change a file named pyproject.toml" in result.output
 
 
@@ -373,7 +373,7 @@ def test_cli_free_threaded_needs_require_wheels() -> None:  # ruff:ignore[D103]
     result = CliRunner().invoke(
         main, [f"--pyproject-file={BASIC_DATA / 'pyproject.toml'}", "--free-threaded"]
     )
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_OPTIONS
     assert "--free-threaded needs --require-wheels" in result.output
 
 
@@ -536,14 +536,6 @@ def test_cli_tool_table_logs_settings(
             "dry-run = true\n",
             "'dry-run' can only be given on the command line.",
         ),
-        (
-            "drop-months = 12\ncooldown-months = 18\n",
-            (
-                "Error: --cooldown-months=18.0 (from [tool.bump-minimum-dependencies]) "
-                "cannot exceed --drop-months=12.0 "
-                "(from [tool.bump-minimum-dependencies])."
-            ),
-        ),
         ("drop-months = 12\ndrop-months = 13\n", "Error: Cannot read pyproject.toml:"),
     ],
 )
@@ -562,6 +554,21 @@ def test_cli_tool_table_errors(
     assert "Traceback" not in result.output
 
 
+def test_cli_table_cooldown_exceeds_table_drop(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Test that invalid options from the table give the status for invalid options."""
+    _basic_with_table(tmp_path, "drop-months = 12\ncooldown-months = 18\n")
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run"])
+    assert result.exit_code == ExitStatus.INVALID_OPTIONS
+    assert result.stderr == (
+        "Error: --cooldown-months=18.0 (from [tool.bump-minimum-dependencies]) "
+        "cannot exceed --drop-months=12.0 "
+        "(from [tool.bump-minimum-dependencies]).\n"
+    )
+
+
 def test_cli_cooldown_from_command_line_exceeds_table_drop(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
@@ -569,7 +576,7 @@ def test_cli_cooldown_from_command_line_exceeds_table_drop(
     _basic_with_table(tmp_path, "drop-months = 12\n")
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--dry-run", "--cooldown-months=18"])
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_OPTIONS
     assert (
         "Error: --cooldown-months=18.0 cannot exceed --drop-months=12.0 "
         "(from [tool.bump-minimum-dependencies])." in result.stderr
