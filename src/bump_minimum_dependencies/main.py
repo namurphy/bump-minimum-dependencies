@@ -114,8 +114,15 @@ def _source_description(ctx: click.Context, name: str) -> str:
         "max_content_width": HELP_WIDTH,
         "terminal_width": HELP_WIDTH,
     },
-    # "\b" stops click from rewrapping the paragraph, which could split the URL.
+    # "\b" stops click from rewrapping a paragraph, which could split the URL.
     epilog=(
+        "\b\nExit status (the lowest of 1 to 6 that applies):\n"
+        "  0  Success, including when nothing needs to be updated.\n"
+        "  1  Any other error.\n"
+        "  4  `uv add` failed.\n"
+        "  5  `uv lock` failed.\n"
+        "  6  A package has more than one entry in the same category.\n"
+        "\n"
         "\b\nFor more details, see README.md:\n"
         "https://github.com/heliophysicsPy/bump-minimum-dependencies#readme"
     ),
@@ -332,10 +339,6 @@ def main(  # ruff:ignore[PLR0913]
     `[tool.uv.sources]`, conflict with the new minimum version, or would
     have multiple `!=` exclusions when combined with it.
 
-    The exit status is 1 when `uv add` or `uv lock` fails, or when a
-    requirement is not updated because its package has more than one entry
-    in the same category. Other skipped requirements don't change it.
-
     "Groups" are dependency groups, and "extras" are optional dependencies.
 
     Options can also be set in the [tool.bump-minimum-dependencies] table of
@@ -416,5 +419,4 @@ def main(  # ruff:ignore[PLR0913]
             err=True,
         )
 
-    if not report.succeeded:
-        ctx.exit(1)
+    ctx.exit(report.exit_status)

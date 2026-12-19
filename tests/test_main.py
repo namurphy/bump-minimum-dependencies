@@ -11,6 +11,7 @@ import pytest
 from _pytest.monkeypatch import MonkeyPatch
 from click.testing import CliRunner
 
+from bump_minimum_dependencies.exit_status import ExitStatus
 from bump_minimum_dependencies.main import main
 
 
@@ -210,8 +211,8 @@ def test_cli_lock(
     ("failing", "exit_code"),
     [
         pytest.param(None, 0, id="nothing fails"),
-        pytest.param("add", 1, id="uv add fails"),
-        pytest.param("lock", 1, id="uv lock fails"),
+        pytest.param("add", 4, id="uv add fails"),
+        pytest.param("lock", 5, id="uv lock fails"),
     ],
 )
 def test_cli_exit_status(
@@ -221,7 +222,7 @@ def test_cli_exit_status(
     failing: str | None,
     exit_code: int,
 ) -> None:
-    """Test that the exit status is 1 when a uv add or uv lock command fails."""
+    """Test that the exit status says which uv command failed."""
     freezer.move_to("2026-01-01")
     shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
     (tmp_path / "uv.lock").touch()
@@ -232,7 +233,7 @@ def test_cli_exit_status(
         **kwargs: typing.Any,  # ruff:ignore[ANN401,ARG001]
     ) -> subprocess.CompletedProcess[str]:
         if command[1] == failing and "--check" not in command:
-            raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(command, 1, "", "error: failed")
         return subprocess.CompletedProcess(command, 0, f"{tmp_path}\n", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -240,6 +241,19 @@ def test_cli_exit_status(
     result = CliRunner().invoke(main, ["--only-package=numpy", "--lock"])
 
     assert result.exit_code == exit_code, result.output
+
+
+def test_cli_exit_status_nothing_to_update(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Test that the exit status is 0 when no requirement needs updating."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "a"\ndependencies = ["numpy>=2.2"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--today=2026-01-01"])
+    assert result.exit_code == 0, result.output
+    assert "No requirements need updating" in result.stderr
 
 
 def test_cli_pyproject_file_name(tmp_path: Path) -> None:
@@ -697,7 +711,7 @@ def test_cli_kitchen_sink(
     edge cases, configured by its [tool.bump-minimum-dependencies] table.
 
     The comments in ``kitchen_sink_12_6/pyproject.toml`` explain each
-    expected result. The exit status is 1 because pytest-xdist has two
+    expected result. The exit status is 6 because pytest-xdist has two
     entries in the "test" extra, which uv add cannot update.
     """
     freezer.move_to("2026-08-18")
@@ -707,7 +721,7 @@ def test_cli_kitchen_sink(
 
     result = CliRunner().invoke(main, [])
 
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == ExitStatus.MULTIPLE_ENTRIES, result.output
     assert "pytest-xdist" in result.stderr
     assert (
         pyproject.read_text()

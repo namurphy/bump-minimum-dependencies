@@ -41,6 +41,7 @@ from uv import find_uv_bin
 
 from bump_minimum_dependencies import utils
 from bump_minimum_dependencies.config import TOOL_TABLE
+from bump_minimum_dependencies.exit_status import ExitStatus
 from bump_minimum_dependencies.inputs import Inputs
 from bump_minimum_dependencies.logging import log_uv_command, logger, package_prefix
 from bump_minimum_dependencies.pypi import PyPIClient
@@ -1373,6 +1374,29 @@ class BumpReport:
         False
         """
         return not self.failed and self.lock_status != "failed"
+
+    @property
+    def exit_status(self) -> ExitStatus:
+        """
+        The exit status for this run: the lowest one that applies, other
+        than `ExitStatus.SUCCESS`.
+
+        Examples
+        --------
+        >>> BumpReport().exit_status
+        <ExitStatus.SUCCESS: 0>
+        >>> BumpReport(lock_status="failed").exit_status
+        <ExitStatus.UV_LOCK_FAILED: 5>
+        """
+        statuses = {
+            ExitStatus.UV_ADD_FAILED
+            if planned.problem is None
+            else ExitStatus.MULTIPLE_ENTRIES
+            for planned in self.failed
+        }
+        if self.lock_status == "failed":
+            statuses.add(ExitStatus.UV_LOCK_FAILED)
+        return min(statuses, default=ExitStatus.SUCCESS)
 
     def _rows(self) -> list[PlannedBump | SkippedRequirement]:
         """

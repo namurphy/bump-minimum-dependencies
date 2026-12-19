@@ -1,0 +1,29 @@
+"""Define the exit statuses of the command line tool."""
+
+__all__ = ["ExitStatus"]
+
+import enum
+
+
+class ExitStatus(enum.IntEnum):
+    """
+    The exit statuses of ``bump-minimum-dependencies``.
+
+    When several apply to a run, the lowest one other than `SUCCESS` is
+    used. The numbers are part of the public interface.
+    """
+
+    SUCCESS = 0
+    """Every update was made, or nothing needed to be updated."""
+
+    UV_ADD_FAILED = 4
+    """A ``uv add`` command failed."""
+
+    UV_LOCK_FAILED = 5
+    """The ``uv lock`` command failed."""
+
+    MULTIPLE_ENTRIES = 6
+    """
+    A package that needs updating has more than one entry in the same
+    category, which ``uv add`` cannot update.
+    """

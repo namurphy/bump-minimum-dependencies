@@ -77,10 +77,6 @@ Usage: bump-minimum-dependencies [OPTIONS]
   `[tool.uv.sources]`, conflict with the new minimum version, or would have
   multiple `!=` exclusions when combined with it.
 
-  The exit status is 1 when `uv add` or `uv lock` fails, or when a requirement
-  is not updated because its package has more than one entry in the same
-  category. Other skipped requirements don't change it.
-
   "Groups" are dependency groups, and "extras" are optional dependencies.
 
   Options can also be set in the [tool.bump-minimum-dependencies] table of
@@ -139,6 +135,13 @@ Options:
                                   Logging verbosity level.  [default: warning]
   --version                       Show the version and exit.
   --help                          Show this message and exit.
+
+  Exit status (the lowest of 1 to 6 that applies):
+    0  Success, including when nothing needs to be updated.
+    1  Any other error.
+    4  `uv add` failed.
+    5  `uv lock` failed.
+    6  A package has more than one entry in the same category.
 
   For more details, see README.md:
   https://github.com/heliophysicsPy/bump-minimum-dependencies#readme
