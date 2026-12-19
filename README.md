@@ -11,6 +11,16 @@ Lengthy support windows increase maintenance burden, prevent developers from usi
 Short support windows increase the risk of dependency conflicts.
 Automatically bumping minimum requirements in a predictable way saves time and balances these tradeoffs.
 
+## Installation
+
+To run the tool without installing it, use [uv]:
+
+```shell
+uvx bump-minimum-dependencies
+```
+
+To install it as a command, run `uv tool install bump-minimum-dependencies`.
+
 ## Examples
 
 ```shell
@@ -259,5 +269,6 @@ See [`CHANGELOG.md`] for the major changes in each release.
 [raise an issue]: https://github.com/heliophysicsPy/bump-minimum-dependencies/issues/new
 [resolution strategy]: https://docs.astral.sh/uv/concepts/resolution/#resolution-strategy
 [spec 0]: https://scientific-python.org/specs/spec-0000
+[uv]: https://docs.astral.sh/uv/
 [version specifiers]: https://packaging.python.org/en/latest/specifications/version-specifiers/#version-specifiers
 [`changelog.md`]: https://github.com/heliophysicsPy/bump-minimum-dependencies/blob/main/CHANGELOG.md
