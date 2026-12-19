@@ -77,6 +77,11 @@ Usage: bump-minimum-dependencies [OPTIONS]
   `[tool.uv.sources]`, conflict with the new minimum version, or would have
   multiple `!=` exclusions when combined with it.
 
+  Exits with a nonzero exit code when the options or pyproject.toml are
+  invalid, `uv add` or `uv lock` fails, a package that needs updating has more
+  than one entry in the same category, PyPI cannot be reached, or there is an
+  unexpected error. The code depends on the reason.
+
   "Groups" are dependency groups, and "extras" are optional dependencies.
 
   Options can also be set in the [tool.bump-minimum-dependencies] table of
@@ -136,16 +141,6 @@ Options:
   --version                       Show the version and exit.
   --help                          Show this message and exit.
 
-  Exit status (the lowest of 1 to 7 that applies):
-    0  Success, including when nothing needs to be updated.
-    1  Unexpected error, including for a single requirement.
-    2  Invalid options.
-    3  Problem in pyproject.toml.
-    4  `uv add` failed.
-    5  `uv lock` failed.
-    6  A package has more than one entry in the same category.
-    7  PyPI could not be reached, or gave an unusable response.
-
   For more details, see README.md:
   https://github.com/heliophysicsPy/bump-minimum-dependencies#readme
 ```
@@ -153,6 +148,21 @@ Options:
 <!-- usage-end -->
 
 </details>
+
+## Exit codes
+
+| Code | Meaning                                                 |
+| ---- | ------------------------------------------------------- |
+| 0    | Success, including when nothing needs to be updated     |
+| 1    | Unexpected error, including for a single requirement    |
+| 2    | Invalid options                                         |
+| 3    | Problem in `pyproject.toml`                             |
+| 4    | `uv add` failed                                         |
+| 5    | `uv lock` failed                                        |
+| 6    | A package has more than one entry in the same category  |
+| 7    | PyPI could not be reached, or gave an unusable response |
+
+When several apply, the lowest nonzero code is used.
 
 ## Configuration in `pyproject.toml`
 

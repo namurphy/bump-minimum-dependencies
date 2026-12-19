@@ -127,18 +127,8 @@ def _source_description(ctx: click.Context, name: str) -> str:
         "max_content_width": HELP_WIDTH,
         "terminal_width": HELP_WIDTH,
     },
-    # "\b" stops click from rewrapping a paragraph, which could split the URL.
+    # "\b" stops click from rewrapping the paragraph, which could split the URL.
     epilog=(
-        "\b\nExit status (the lowest of 1 to 7 that applies):\n"
-        "  0  Success, including when nothing needs to be updated.\n"
-        "  1  Unexpected error, including for a single requirement.\n"
-        "  2  Invalid options.\n"
-        "  3  Problem in pyproject.toml.\n"
-        "  4  `uv add` failed.\n"
-        "  5  `uv lock` failed.\n"
-        "  6  A package has more than one entry in the same category.\n"
-        "  7  PyPI could not be reached, or gave an unusable response.\n"
-        "\n"
         "\b\nFor more details, see README.md:\n"
         "https://github.com/heliophysicsPy/bump-minimum-dependencies#readme"
     ),
@@ -354,6 +344,11 @@ def main(  # ruff:ignore[PLR0913]
     given), are given by a URL, are for the project itself or a package in
     `[tool.uv.sources]`, conflict with the new minimum version, or would
     have multiple `!=` exclusions when combined with it.
+
+    Exits with a nonzero exit code when the options or pyproject.toml are
+    invalid, `uv add` or `uv lock` fails, a package that needs updating has
+    more than one entry in the same category, PyPI cannot be reached, or
+    there is an unexpected error. The code depends on the reason.
 
     "Groups" are dependency groups, and "extras" are optional dependencies.
 
