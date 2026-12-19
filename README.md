@@ -49,7 +49,6 @@ bump-minimum-dependencies --no-core --no-extras
 bump-minimum-dependencies --only-group=test
 
 # Require wheels for the lowest Python version allowed by project.requires-python
-# on Linux (x86-64), macOS (Apple silicon), and Windows (x86-64)
 bump-minimum-dependencies --require-wheels
 ```
 
