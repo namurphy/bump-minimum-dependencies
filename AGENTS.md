@@ -37,8 +37,10 @@ When adding an edge case to it, also add it to `pyproject.expected.toml`.
 Use it for manual smoke testing, not as a pass/fail check.
 To run it on only some projects, set `BUMP_PROJECTS` to their comma-separated directory names (e.g., `BUMP_PROJECTS=pallets__flask,numpy__numpy`); arguments after `--` go to the tool.
 In each project's directory, `bump_pyproject` writes the tool's output (at INFO level unless the arguments set `--verbosity`) to `bump.log`, the changes to `bump.diff`, and the exit status to `bump.status`.
+It first renames the files from the previous run to `bump.previous.log`, `bump.previous.diff` and `bump.previous.status`.
 To compare runs before and after a change to the code without the date also changing, pass the same `-- --today=YYYY-MM-DD` to both.
 `nox -s summarize_bumps` then writes `example_pyprojects/SUMMARY.md`, which gives each project's outcome, lists crashes and errors, and counts the warnings by message, with package names, requirements and versions replaced by placeholders; read it first when looking for problems.
+Its "Changed since the previous run" section compares each project's outcome, changes and warnings with those of the previous run.
 
 ## Architecture
 
