@@ -348,7 +348,7 @@ def main(  # ruff:ignore[PLR0913]
     Exits with a nonzero exit code when the options or pyproject.toml are
     invalid, `uv add` or `uv lock` fails, a package that needs updating has
     more than one entry in the same category, PyPI cannot be reached, or
-    there is an unexpected error. The code depends on the reason.
+    there is an unexpected error.
 
     "Groups" are dependency groups, and "extras" are optional dependencies.
 
