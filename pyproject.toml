@@ -7,6 +7,7 @@ name = "bump-minimum-dependencies"
 version = "0.6.0"
 description = "Command line tool to bump minimum dependencies in pyproject.toml"
 readme = "README.md"
+license = "BSD-2-Clause AND BSD-3-Clause"
 license-files = [ "LICENSE", "licenses/ScientificPythonSPECS_LICENSE" ]
 authors = [
   { name = "Nick Murphy", email = "namurphy@cfa.harvard.edu" },
