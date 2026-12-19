@@ -83,6 +83,23 @@ def test_requirement_counts(tmp_path: Path) -> None:
     assert pyproject.requirement_counts("group", "missing") == {}
 
 
+def test_invalid_requirements(tmp_path: Path) -> None:
+    """Test that invalid entries are found, but not included groups."""
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text(
+        "[project]\n"
+        'dependencies = ["numpy>>1", "spin", "not a requirement"]\n'
+        'optional-dependencies.docs = ["sphinx>=8", "furo=1"]\n'
+        "[dependency-groups]\n"
+        'dev = ["pytest", {include-group = "docs"}]\n'
+    )
+    pyproject = PyProject(pyproject_file)
+    assert pyproject.invalid_requirements() == ["numpy>>1", "not a requirement"]
+    assert pyproject.invalid_requirements("extra", "docs") == ["furo=1"]
+    assert pyproject.invalid_requirements("group", "dev") == []
+    assert pyproject.invalid_requirements("group", "missing") == []
+
+
 def test_tool_settings(tmp_path: Path) -> None:  # ruff:ignore[D103]
     pyproject_file = tmp_path / "pyproject.toml"
     pyproject_file.write_text(

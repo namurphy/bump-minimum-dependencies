@@ -459,6 +459,37 @@ def test_no_releases_warning(  # ruff:ignore[D103]
     ]
 
 
+def test_invalid_requirement_warning(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    Test that requirements that cannot be parsed are reported once each,
+    and only in the categories to update.
+    """
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(
+        '[project]\nname = "b"\ndependencies = ["numpy>>1"]\n'
+        'optional-dependencies.x = ["numpy=2"]\n'
+        "[dependency-groups]\n"
+        'skipped = ["numpy>>3"]\n'
+        'test = ["numpy>>4", {include-group = "skipped"}]\n'
+    )
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        bumper = bump.BumpMinimumDependencies(
+            Inputs(pyproject_file=pyproject, skip_group=["skipped"])
+        )
+        assert bumper.plan() == []
+    assert caplog.messages == [
+        "Cannot parse the requirement `numpy>>1` in the project dependencies. Skipping.",
+        "Cannot parse the requirement `numpy>>4` in the dependency group 'test'. Skipping.",
+        (
+            "Cannot parse the requirement `numpy=2` in the optional dependencies "
+            "category 'x'. Skipping."
+        ),
+    ]
+
+
 def test_multiple_exclusions_warning(
     tmp_path: Path,
     monkeypatch: MonkeyPatch,

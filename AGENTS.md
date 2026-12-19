@@ -61,6 +61,7 @@ To compare runs before and after a change to the code without the date also chan
   It raises `ConfigError` for an unknown key (suggesting the closest one) or a value of the wrong TOML type, and checks the value with the option's click type.
   The `groups` and `extras` subtables are not options: `category_windows_from_table()` reads them into `Window`s (drop and cooldown months, either possibly `None`), keyed by category kind and normalized name, or `None` for every category of that kind, and `main()` passes them to `Inputs(category_windows=...)`.
 - `pyproject.py` (`PyProject`) is a read-only view of the TOML file that parses `project.dependencies`, `optional-dependencies`, and `dependency-groups` into `packaging` `Requirement` sets.
+  The sets leave out entries that can't be parsed; `invalid_requirements()` lists those of one category, and `BumpMinimumDependencies.plan_category()` logs a warning for each, without changing the exit status.
 - `bump.py` has the core logic, in two layers:
   - `select_minimum_version()` is a pure function of a package's release dates and the drop and cooldown dates.
     It picks the oldest minor release between the drop date and the cooldown date, or else the newest one before the drop date.
