@@ -108,6 +108,49 @@ class PyProject:
 
         return dependency_groups
 
+    def _entries(self, kind: str, name: str | None) -> list[Any]:
+        """Get the entries of one category as written in pyproject.toml."""
+        if kind == "group":
+            return self.pyproject.get("dependency-groups", {}).get(name, [])
+        if kind == "extra":
+            return self.project.get("optional-dependencies", {}).get(name, [])
+        return self.project.get("dependencies", [])
+
+    def invalid_requirements(
+        self, kind: str = "project", name: str | None = None
+    ) -> list[str]:
+        """
+        Get the entries in one category that are not valid requirements,
+        which `core_requirements`, `optional_dependencies` and
+        `dependency_groups` leave out.
+
+        Entries that are not strings, such as ``{include-group = "test"}``
+        in a dependency group, are not included.
+
+        Parameters
+        ----------
+        kind : {"project", "group", "extra"}, optional
+            The kind of category: project dependencies, a dependency
+            group, or an extra.
+
+        name : str, optional
+            The name of the group or extra.
+
+        Returns
+        -------
+        list of str
+            The invalid entries, in order.
+        """
+        invalid: list[str] = []
+        for entry in self._entries(kind, name):
+            if not isinstance(entry, str):
+                continue
+            try:
+                Requirement(entry)
+            except InvalidRequirement:
+                invalid.append(entry)
+        return invalid
+
     def requirement_counts(
         self, kind: str = "project", name: str | None = None
     ) -> Counter[NormalizedName]:
@@ -133,14 +176,8 @@ class PyProject:
             The number of valid requirements for each normalized
             package name.
         """
-        if kind == "group":
-            entries = self.pyproject.get("dependency-groups", {}).get(name, [])
-        elif kind == "extra":
-            entries = self.project.get("optional-dependencies", {}).get(name, [])
-        else:
-            entries = self.project.get("dependencies", [])
         counts: Counter[NormalizedName] = Counter()
-        for entry in entries:
+        for entry in self._entries(kind, name):
             with contextlib.suppress(InvalidRequirement, TypeError):
                 counts[canonicalize_name(Requirement(entry).name)] += 1
         return counts

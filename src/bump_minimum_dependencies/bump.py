@@ -2369,6 +2369,11 @@ class BumpMinimumDependencies:
                 "Project dependencies are listed in project.dynamic, so they "
                 "are not in pyproject.toml and cannot be updated."
             )
+        for entry in self.pyproject.invalid_requirements(category.kind, category.name):
+            logger.warning(
+                f"Cannot parse the requirement `{entry}` in the "
+                f"{category.description}. Skipping."
+            )
         planned = self._plan_requirements(
             self._requirements_for(category),
             inputs,
