@@ -22,6 +22,12 @@ class ExitStatus(enum.IntEnum):
     ``pyproject.toml``. This is the status that click uses.
     """
 
+    INVALID_PYPROJECT = 3
+    """
+    ``pyproject.toml`` cannot be read, has invalid settings for this
+    tool, or lacks something that the options need.
+    """
+
     UV_ADD_FAILED = 4
     """A ``uv add`` command failed."""
 

@@ -140,6 +140,7 @@ Options:
     0  Success, including when nothing needs to be updated.
     1  Any other error.
     2  Invalid options.
+    3  Problem in pyproject.toml.
     4  `uv add` failed.
     5  `uv lock` failed.
     6  A package has more than one entry in the same category.

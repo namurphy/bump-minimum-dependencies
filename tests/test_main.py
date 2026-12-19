@@ -385,7 +385,7 @@ def test_cli_wheels_need_requires_python(  # ruff:ignore[D103]
     )
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--dry-run", "--require-wheels"])
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_PYPROJECT
     assert "needs project.requires-python" in result.output
 
 
@@ -549,7 +549,7 @@ def test_cli_tool_table_errors(
     _basic_with_table(tmp_path, table)
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--dry-run"])
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_PYPROJECT
     assert message in result.stderr
     assert "Traceback" not in result.output
 
@@ -567,6 +567,25 @@ def test_cli_table_cooldown_exceeds_table_drop(
         "cannot exceed --drop-months=12.0 "
         "(from [tool.bump-minimum-dependencies]).\n"
     )
+
+
+@pytest.mark.parametrize("options", [[], ["--no-config"]])
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"[project\n", id="invalid TOML"),
+        pytest.param(b'[project]\nname = "\xff"\n', id="not UTF-8"),
+    ],
+)
+def test_cli_unreadable_pyproject(
+    tmp_path: Path, monkeypatch: MonkeyPatch, content: bytes, options: list[str]
+) -> None:
+    """Test that a file that is not valid TOML is reported without a traceback."""
+    (tmp_path / "pyproject.toml").write_bytes(content)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", *options])
+    assert result.exit_code == ExitStatus.INVALID_PYPROJECT
+    assert result.stderr.startswith("Error: ")
 
 
 def test_cli_cooldown_from_command_line_exceeds_table_drop(
@@ -698,7 +717,7 @@ def test_cli_category_window_error(tmp_path: Path, monkeypatch: MonkeyPatch) -> 
     )
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--dry-run"])
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_PYPROJECT
     assert result.stderr == (
         "Error: [tool.bump-minimum-dependencies] in pyproject.toml: Unknown "
         "setting 'drop-mnths' in groups. Did you mean 'drop-months'?\n"

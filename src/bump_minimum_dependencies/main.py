@@ -52,6 +52,12 @@ class _InvalidOptionsError(click.ClickException):
     exit_code = ExitStatus.INVALID_OPTIONS
 
 
+class _InvalidPyprojectError(click.ClickException):
+    """A problem in ``pyproject.toml``, shown without a traceback."""
+
+    exit_code = ExitStatus.INVALID_PYPROJECT
+
+
 def _read_tool_table(
     ctx: click.Context, param: click.Parameter, value: object
 ) -> object:
@@ -76,10 +82,10 @@ def _read_tool_table(
         )
         windows = category_windows_from_table(table, pyproject_file=pyproject_file)
     except ConfigError as exc:
-        raise click.ClickException(str(exc)) from exc
-    except (TypeError, tomllib.TOMLDecodeError) as exc:
+        raise _InvalidPyprojectError(str(exc)) from exc
+    except (TypeError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         msg = f"Cannot read {pyproject_file}: {exc}"
-        raise click.ClickException(msg) from exc
+        raise _InvalidPyprojectError(msg) from exc
     ctx.default_map = {**(ctx.default_map or {}), **settings}
     ctx.meta[f"{_META_PREFIX}settings"] = settings
     ctx.meta[f"{_META_PREFIX}category_windows"] = windows
@@ -127,6 +133,7 @@ def _source_description(ctx: click.Context, name: str) -> str:
         "  0  Success, including when nothing needs to be updated.\n"
         "  1  Any other error.\n"
         "  2  Invalid options.\n"
+        "  3  Problem in pyproject.toml.\n"
         "  4  `uv add` failed.\n"
         "  5  `uv lock` failed.\n"
         "  6  A package has more than one entry in the same category.\n"
@@ -409,7 +416,7 @@ def main(  # ruff:ignore[PLR0913]
     except (bump.InvalidSelectionError, bump.UnsupportedFileError) as exc:
         raise _InvalidOptionsError(str(exc)) from exc
     except (FileNotFoundError, ValueError) as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise _InvalidPyprojectError(str(exc)) from exc
 
     _warn_overridden_months(ctx, bump_minimum_dependencies)
 

@@ -96,6 +96,7 @@ To compare runs before and after a change to the code without the date also chan
     When nothing is to be updated or skipped, `main()` prints a line that lists the categories checked instead.
     `main()` exits with `BumpReport.exit_status`, the lowest nonzero `ExitStatus` (in `exit_status.py`) that applies: `uv add` failed (4), `uv lock` failed (5), or a package has several entries in a category (6).
     `main()` exits with 2, click's status for usage errors, when the options are invalid (`_InvalidOptionsError`), also when they come from the `[tool.bump-minimum-dependencies]` table.
+    It exits with 3 (`_InvalidPyprojectError`) when `pyproject.toml` can't be read, has invalid settings in that table, or lacks something the options need, such as `requires-python` for `--require-wheels`.
     The exit statuses are also listed in the epilog of `--help`, so update it when they change.
 - `wheels.py` decides whether a release has wheels for a set of `WheelTarget`s (a CPython minor version and a named platform from `PLATFORMS`).
   `wheel_targets()` pairs the lowest Python allowed by `requires-python` (`PyProject.requires_python`) with each platform; `has_compatible_wheel()` and `missing_wheel_targets()` compare wheel filenames with the tags from `packaging.tags`; given `ReleaseFile`s, a wheel also counts only if its own Requires-Python allows the target's Python (`allows_python()`, which, unlike uv's resolver, honors upper bounds).
