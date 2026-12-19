@@ -272,9 +272,10 @@ def _response(status_code: int) -> requests.Response:
         pytest.param(_response(503), 7, id="server error"),
         pytest.param(_response(200), 7, id="not JSON"),
         pytest.param(_response(404), 0, id="not on PyPI"),
+        pytest.param(RuntimeError(), 1, id="unexpected error"),
     ],
 )
-def test_cli_exit_status_pypi_unavailable(
+def test_cli_exit_status_failed_request(
     tmp_path: Path,
     monkeypatch: MonkeyPatch,
     result_for_scipy: requests.Response | Exception,

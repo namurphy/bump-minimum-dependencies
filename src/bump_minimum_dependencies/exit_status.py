@@ -16,6 +16,13 @@ class ExitStatus(enum.IntEnum):
     SUCCESS = 0
     """Every update was made, or nothing needed to be updated."""
 
+    UNEXPECTED_ERROR = 1
+    """
+    An unexpected error, either while planning the update of one
+    requirement, which was skipped, or that stopped the run. This is the
+    status that Python uses for an uncaught exception.
+    """
+
     INVALID_OPTIONS = 2
     """
     The options are invalid, or inconsistent with each other or with

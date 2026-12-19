@@ -138,7 +138,7 @@ Options:
 
   Exit status (the lowest of 1 to 7 that applies):
     0  Success, including when nothing needs to be updated.
-    1  Any other error.
+    1  Unexpected error, including for a single requirement.
     2  Invalid options.
     3  Problem in pyproject.toml.
     4  `uv add` failed.

@@ -277,6 +277,9 @@ MULTIPLE_ENTRIES = bump.PlannedBump(
 PYPI_UNAVAILABLE = bump.SkippedRequirement(
     Requirement("a"), bump.Category(), "offline", ExitStatus.PYPI_UNAVAILABLE
 )
+UNEXPECTED_ERROR = bump.SkippedRequirement(
+    Requirement("c"), bump.Category(), "a bug", ExitStatus.UNEXPECTED_ERROR
+)
 NO_RELEASES = bump.SkippedRequirement(Requirement("b"), bump.Category(), "no releases")
 
 
@@ -316,6 +319,13 @@ NO_RELEASES = bump.SkippedRequirement(Requirement("b"), bump.Category(), "no rel
             bump.BumpReport(skipped=(NO_RELEASES, PYPI_UNAVAILABLE)),
             ExitStatus.PYPI_UNAVAILABLE,
             id="PyPI unavailable",
+        ),
+        pytest.param(
+            bump.BumpReport(
+                failed=(UV_ADD_FAILURE,), skipped=(PYPI_UNAVAILABLE, UNEXPECTED_ERROR)
+            ),
+            ExitStatus.UNEXPECTED_ERROR,
+            id="unexpected error",
         ),
         pytest.param(
             bump.BumpReport(skipped=(NO_RELEASES,)),

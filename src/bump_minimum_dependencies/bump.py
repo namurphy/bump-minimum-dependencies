@@ -1979,7 +1979,11 @@ class BumpMinimumDependencies:
                 exc_info=exc_info,
             )
             reason = f"Unexpected error ({type(exc_info).__name__}); see the log."
-            self.skipped.append(SkippedRequirement(requirement, category, reason))
+            self.skipped.append(
+                SkippedRequirement(
+                    requirement, category, reason, ExitStatus.UNEXPECTED_ERROR
+                )
+            )
             return None
         logger.warning(
             f"{self._cannot_update(requirement, category)} {reason} Skipping."

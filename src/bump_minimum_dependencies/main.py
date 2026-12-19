@@ -131,7 +131,7 @@ def _source_description(ctx: click.Context, name: str) -> str:
     epilog=(
         "\b\nExit status (the lowest of 1 to 7 that applies):\n"
         "  0  Success, including when nothing needs to be updated.\n"
-        "  1  Any other error.\n"
+        "  1  Unexpected error, including for a single requirement.\n"
         "  2  Invalid options.\n"
         "  3  Problem in pyproject.toml.\n"
         "  4  `uv add` failed.\n"
