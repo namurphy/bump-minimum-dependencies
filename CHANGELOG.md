@@ -16,7 +16,8 @@ This file lists the major changes to `bump-minimum-dependencies` in each release
 
 - Renamed the `--skip-core` flag to `--no-core`.
 - The `--verbosity` levels now must be lower case (such as `--verbosity=info`), and the `NOTSET` verbosity level has been removed.
-- `bump-minimum-dependencies` now exits with status 1 when an update or `uv lock` fails.
+- `bump-minimum-dependencies` now exits with a nonzero status when an update or `uv lock` fails, when PyPI cannot be reached, or when there is an unexpected error for a requirement. The status gives the reason, and the statuses are listed in `README.md`.
+- Invalid options, such as a cooldown period longer than the drop period, now always give exit status 2 rather than 1, and problems in `pyproject.toml` give exit status 3.
 
 ### Other changes
 

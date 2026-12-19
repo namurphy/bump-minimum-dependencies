@@ -17,6 +17,7 @@ from bump_minimum_dependencies.config import (
     category_windows_from_table,
     settings_from_table,
 )
+from bump_minimum_dependencies.exit_status import ExitStatus
 from bump_minimum_dependencies.inputs import (
     DEFAULT_COOLDOWN_MONTHS,
     DEFAULT_DROP_MONTHS,
@@ -45,6 +46,18 @@ _LOGGING_LEVELS: dict[str, Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICA
 }
 
 
+class _InvalidOptionsError(click.ClickException):
+    """Invalid options, shown without a traceback."""
+
+    exit_code = ExitStatus.INVALID_OPTIONS
+
+
+class _InvalidPyprojectError(click.ClickException):
+    """A problem in ``pyproject.toml``, shown without a traceback."""
+
+    exit_code = ExitStatus.INVALID_PYPROJECT
+
+
 def _read_tool_table(
     ctx: click.Context, param: click.Parameter, value: object
 ) -> object:
@@ -69,10 +82,10 @@ def _read_tool_table(
         )
         windows = category_windows_from_table(table, pyproject_file=pyproject_file)
     except ConfigError as exc:
-        raise click.ClickException(str(exc)) from exc
-    except (TypeError, tomllib.TOMLDecodeError) as exc:
+        raise _InvalidPyprojectError(str(exc)) from exc
+    except (TypeError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         msg = f"Cannot read {pyproject_file}: {exc}"
-        raise click.ClickException(msg) from exc
+        raise _InvalidPyprojectError(msg) from exc
     ctx.default_map = {**(ctx.default_map or {}), **settings}
     ctx.meta[f"{_META_PREFIX}settings"] = settings
     ctx.meta[f"{_META_PREFIX}category_windows"] = windows
@@ -332,9 +345,10 @@ def main(  # ruff:ignore[PLR0913]
     `[tool.uv.sources]`, conflict with the new minimum version, or would
     have multiple `!=` exclusions when combined with it.
 
-    The exit status is 1 when `uv add` or `uv lock` fails, or when a
-    requirement is not updated because its package has more than one entry
-    in the same category. Other skipped requirements don't change it.
+    Exits with a nonzero exit code when the options or pyproject.toml are
+    invalid, `uv add` or `uv lock` fails, a package that needs updating has
+    more than one entry in the same category, PyPI cannot be reached, or
+    there is an unexpected error.
 
     "Groups" are dependency groups, and "extras" are optional dependencies.
 
@@ -353,7 +367,7 @@ def main(  # ruff:ignore[PLR0913]
 
     if free_threaded and not require_wheels:
         msg = "--free-threaded needs --require-wheels."
-        raise click.ClickException(msg)
+        raise _InvalidOptionsError(msg)
 
     if cooldown_months > drop_months:
         cooldown_months_was_provided: bool = ctx.get_parameter_source(
@@ -366,7 +380,7 @@ def main(  # ruff:ignore[PLR0913]
                 f"--drop-months={drop_months}"
                 f"{_source_description(ctx, 'drop_months')}."
             )
-            raise click.ClickException(msg)
+            raise _InvalidOptionsError(msg)
         cooldown_months = min(cooldown_months, drop_months)
 
     inputs = Inputs(
@@ -395,8 +409,10 @@ def main(  # ruff:ignore[PLR0913]
 
     try:
         bump_minimum_dependencies = bump.BumpMinimumDependencies(inputs=inputs)
+    except (bump.InvalidSelectionError, bump.UnsupportedFileError) as exc:
+        raise _InvalidOptionsError(str(exc)) from exc
     except (FileNotFoundError, ValueError) as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise _InvalidPyprojectError(str(exc)) from exc
 
     _warn_overridden_months(ctx, bump_minimum_dependencies)
 
@@ -416,5 +432,4 @@ def main(  # ruff:ignore[PLR0913]
             err=True,
         )
 
-    if not report.succeeded:
-        ctx.exit(1)
+    ctx.exit(report.exit_status)

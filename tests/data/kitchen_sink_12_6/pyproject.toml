@@ -10,7 +10,7 @@
 #
 # Comments give the expected result where a requirement changes, and the
 # reason where it doesn't. A package with two entries in one category
-# (pytest-xdist in the "test" extra) makes the exit status 1.
+# (pytest-xdist in the "test" extra) makes the exit status 6.
 
 [project]
 name = "kitchen-sink"

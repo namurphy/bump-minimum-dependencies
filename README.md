@@ -77,9 +77,10 @@ Usage: bump-minimum-dependencies [OPTIONS]
   `[tool.uv.sources]`, conflict with the new minimum version, or would have
   multiple `!=` exclusions when combined with it.
 
-  The exit status is 1 when `uv add` or `uv lock` fails, or when a requirement
-  is not updated because its package has more than one entry in the same
-  category. Other skipped requirements don't change it.
+  Exits with a nonzero exit code when the options or pyproject.toml are
+  invalid, `uv add` or `uv lock` fails, a package that needs updating has more
+  than one entry in the same category, PyPI cannot be reached, or there is an
+  unexpected error.
 
   "Groups" are dependency groups, and "extras" are optional dependencies.
 
@@ -145,6 +146,26 @@ Options:
 ```
 
 <!-- usage-end -->
+
+</details>
+
+## Exit codes
+
+<details>
+<summary>Exit codes and their meanings</summary>
+
+| Code | Meaning                                                 |
+| ---- | ------------------------------------------------------- |
+| 0    | Success, including when nothing needs to be updated     |
+| 1    | Unexpected error, including for a single requirement    |
+| 2    | Invalid options                                         |
+| 3    | Problem in `pyproject.toml`                             |
+| 4    | `uv add` failed                                         |
+| 5    | `uv lock` failed                                        |
+| 6    | A package has more than one entry in the same category  |
+| 7    | PyPI could not be reached, or gave an unusable response |
+
+When several apply, the lowest nonzero code is used.
 
 </details>
 

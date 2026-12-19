@@ -9,6 +9,7 @@ from packaging.requirements import Requirement
 from rich.console import Console
 
 from bump_minimum_dependencies import bump
+from bump_minimum_dependencies.exit_status import ExitStatus
 from bump_minimum_dependencies.inputs import Inputs
 
 PYPROJECT = """\
@@ -265,3 +266,74 @@ def test_table_category_dates() -> None:
         _table_text(report).split()
     )
     assert "drop date" not in _table_text(bump.BumpReport(planned=(numpy,)))
+
+
+UV_ADD_FAILURE = bump.PlannedBump(
+    Requirement("numpy>=1.22.4"), "numpy>=1.26", bump.Category()
+)
+MULTIPLE_ENTRIES = bump.PlannedBump(
+    Requirement("scipy>=1.8"), "scipy>=1.14", bump.Category(), problem="2 entries"
+)
+PYPI_UNAVAILABLE = bump.SkippedRequirement(
+    Requirement("a"), bump.Category(), "offline", ExitStatus.PYPI_UNAVAILABLE
+)
+UNEXPECTED_ERROR = bump.SkippedRequirement(
+    Requirement("c"), bump.Category(), "a bug", ExitStatus.UNEXPECTED_ERROR
+)
+NO_RELEASES = bump.SkippedRequirement(Requirement("b"), bump.Category(), "no releases")
+
+
+@pytest.mark.parametrize(
+    ("report", "expected"),
+    [
+        pytest.param(
+            bump.BumpReport(planned=(UV_ADD_FAILURE,), lock_status="updated"),
+            ExitStatus.SUCCESS,
+            id="success",
+        ),
+        pytest.param(
+            bump.BumpReport(
+                failed=(MULTIPLE_ENTRIES, UV_ADD_FAILURE), lock_status="failed"
+            ),
+            ExitStatus.UV_ADD_FAILED,
+            id="everything fails",
+        ),
+        pytest.param(
+            bump.BumpReport(failed=(MULTIPLE_ENTRIES,), lock_status="failed"),
+            ExitStatus.UV_LOCK_FAILED,
+            id="uv lock fails and multiple entries",
+        ),
+        pytest.param(
+            bump.BumpReport(failed=(MULTIPLE_ENTRIES,), dry_run=True),
+            ExitStatus.MULTIPLE_ENTRIES,
+            id="multiple entries",
+        ),
+        pytest.param(
+            bump.BumpReport(
+                failed=(MULTIPLE_ENTRIES,), skipped=(NO_RELEASES, PYPI_UNAVAILABLE)
+            ),
+            ExitStatus.MULTIPLE_ENTRIES,
+            id="multiple entries and PyPI unavailable",
+        ),
+        pytest.param(
+            bump.BumpReport(skipped=(NO_RELEASES, PYPI_UNAVAILABLE)),
+            ExitStatus.PYPI_UNAVAILABLE,
+            id="PyPI unavailable",
+        ),
+        pytest.param(
+            bump.BumpReport(
+                failed=(UV_ADD_FAILURE,), skipped=(PYPI_UNAVAILABLE, UNEXPECTED_ERROR)
+            ),
+            ExitStatus.UNEXPECTED_ERROR,
+            id="unexpected error",
+        ),
+        pytest.param(
+            bump.BumpReport(skipped=(NO_RELEASES,)),
+            ExitStatus.SUCCESS,
+            id="no releases",
+        ),
+    ],
+)
+def test_exit_status(report: bump.BumpReport, expected: ExitStatus) -> None:
+    """Test that the lowest exit status that applies is used."""
+    assert report.exit_status is expected

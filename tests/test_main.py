@@ -8,9 +8,11 @@ from pathlib import Path
 
 import click
 import pytest
+import requests
 from _pytest.monkeypatch import MonkeyPatch
 from click.testing import CliRunner
 
+from bump_minimum_dependencies.exit_status import ExitStatus
 from bump_minimum_dependencies.main import main
 
 
@@ -98,7 +100,7 @@ def test_cli_undefined_group() -> None:
     result = CliRunner().invoke(
         main, [f"--pyproject-file={pyproject}", "--only-group=undefined", "--dry-run"]
     )
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_OPTIONS
     assert "undefined" in result.output
 
 
@@ -210,8 +212,8 @@ def test_cli_lock(
     ("failing", "exit_code"),
     [
         pytest.param(None, 0, id="nothing fails"),
-        pytest.param("add", 1, id="uv add fails"),
-        pytest.param("lock", 1, id="uv lock fails"),
+        pytest.param("add", 4, id="uv add fails"),
+        pytest.param("lock", 5, id="uv lock fails"),
     ],
 )
 def test_cli_exit_status(
@@ -221,7 +223,7 @@ def test_cli_exit_status(
     failing: str | None,
     exit_code: int,
 ) -> None:
-    """Test that the exit status is 1 when a uv add or uv lock command fails."""
+    """Test that the exit status says which uv command failed."""
     freezer.move_to("2026-01-01")
     shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
     (tmp_path / "uv.lock").touch()
@@ -232,7 +234,7 @@ def test_cli_exit_status(
         **kwargs: typing.Any,  # ruff:ignore[ANN401,ARG001]
     ) -> subprocess.CompletedProcess[str]:
         if command[1] == failing and "--check" not in command:
-            raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(command, 1, "", "error: failed")
         return subprocess.CompletedProcess(command, 0, f"{tmp_path}\n", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -242,12 +244,73 @@ def test_cli_exit_status(
     assert result.exit_code == exit_code, result.output
 
 
+def test_cli_exit_status_nothing_to_update(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Test that the exit status is 0 when no requirement needs updating."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "a"\ndependencies = ["numpy>=2.2"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--today=2026-01-01"])
+    assert result.exit_code == 0, result.output
+    assert "No requirements need updating" in result.stderr
+
+
+def _response(status_code: int) -> requests.Response:
+    """Make a response whose body is not JSON."""
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = b"<html>"
+    return response
+
+
+@pytest.mark.parametrize(
+    ("result_for_scipy", "exit_code"),
+    [
+        pytest.param(requests.ConnectionError(), 7, id="offline"),
+        pytest.param(_response(503), 7, id="server error"),
+        pytest.param(_response(200), 7, id="not JSON"),
+        pytest.param(_response(404), 0, id="not on PyPI"),
+        pytest.param(RuntimeError(), 1, id="unexpected error"),
+    ],
+)
+def test_cli_exit_status_failed_request(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    result_for_scipy: requests.Response | Exception,
+    exit_code: int,
+) -> None:
+    """Test the exit status when a request fails, and that others are still used."""
+    recorded_get = requests.Session.get
+
+    def get(
+        self: requests.Session,
+        url: str,
+        **kwargs: typing.Any,  # ruff:ignore[ANN401]
+    ) -> requests.Response:
+        if "scipy" not in url:
+            return recorded_get(self, url, **kwargs)
+        if isinstance(result_for_scipy, Exception):
+            raise result_for_scipy
+        return result_for_scipy
+
+    monkeypatch.setattr(requests.Session, "get", get)
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "a"\ndependencies = ["numpy>=1.22", "scipy>=1.8"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", "--today=2026-01-01"])
+    assert result.exit_code == exit_code, result.output
+    assert result.stdout.startswith("uv add --frozen 'numpy>=")
+
+
 def test_cli_pyproject_file_name(tmp_path: Path) -> None:
     """Test that a file not named pyproject.toml is rejected."""
     other = tmp_path / "other.toml"
     shutil.copy(BASIC_DATA / "pyproject.toml", other)
     result = CliRunner().invoke(main, [f"--pyproject-file={other}", "--dry-run"])
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_OPTIONS
     assert "can only change a file named pyproject.toml" in result.output
 
 
@@ -359,7 +422,7 @@ def test_cli_free_threaded_needs_require_wheels() -> None:  # ruff:ignore[D103]
     result = CliRunner().invoke(
         main, [f"--pyproject-file={BASIC_DATA / 'pyproject.toml'}", "--free-threaded"]
     )
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_OPTIONS
     assert "--free-threaded needs --require-wheels" in result.output
 
 
@@ -371,7 +434,7 @@ def test_cli_wheels_need_requires_python(  # ruff:ignore[D103]
     )
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--dry-run", "--require-wheels"])
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_PYPROJECT
     assert "needs project.requires-python" in result.output
 
 
@@ -522,14 +585,6 @@ def test_cli_tool_table_logs_settings(
             "dry-run = true\n",
             "'dry-run' can only be given on the command line.",
         ),
-        (
-            "drop-months = 12\ncooldown-months = 18\n",
-            (
-                "Error: --cooldown-months=18.0 (from [tool.bump-minimum-dependencies]) "
-                "cannot exceed --drop-months=12.0 "
-                "(from [tool.bump-minimum-dependencies])."
-            ),
-        ),
         ("drop-months = 12\ndrop-months = 13\n", "Error: Cannot read pyproject.toml:"),
     ],
 )
@@ -543,9 +598,43 @@ def test_cli_tool_table_errors(
     _basic_with_table(tmp_path, table)
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--dry-run"])
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_PYPROJECT
     assert message in result.stderr
     assert "Traceback" not in result.output
+
+
+def test_cli_table_cooldown_exceeds_table_drop(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Test that invalid options from the table give the status for invalid options."""
+    _basic_with_table(tmp_path, "drop-months = 12\ncooldown-months = 18\n")
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run"])
+    assert result.exit_code == ExitStatus.INVALID_OPTIONS
+    assert result.stderr == (
+        "Error: --cooldown-months=18.0 (from [tool.bump-minimum-dependencies]) "
+        "cannot exceed --drop-months=12.0 "
+        "(from [tool.bump-minimum-dependencies]).\n"
+    )
+
+
+@pytest.mark.parametrize("options", [[], ["--no-config"]])
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"[project\n", id="invalid TOML"),
+        pytest.param(b'[project]\nname = "\xff"\n', id="not UTF-8"),
+    ],
+)
+def test_cli_unreadable_pyproject(
+    tmp_path: Path, monkeypatch: MonkeyPatch, content: bytes, options: list[str]
+) -> None:
+    """Test that a file that is not valid TOML is reported without a traceback."""
+    (tmp_path / "pyproject.toml").write_bytes(content)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", *options])
+    assert result.exit_code == ExitStatus.INVALID_PYPROJECT
+    assert result.stderr.startswith("Error: ")
 
 
 def test_cli_cooldown_from_command_line_exceeds_table_drop(
@@ -555,7 +644,7 @@ def test_cli_cooldown_from_command_line_exceeds_table_drop(
     _basic_with_table(tmp_path, "drop-months = 12\n")
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--dry-run", "--cooldown-months=18"])
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_OPTIONS
     assert (
         "Error: --cooldown-months=18.0 cannot exceed --drop-months=12.0 "
         "(from [tool.bump-minimum-dependencies])." in result.stderr
@@ -677,7 +766,7 @@ def test_cli_category_window_error(tmp_path: Path, monkeypatch: MonkeyPatch) -> 
     )
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--dry-run"])
-    assert result.exit_code == 1
+    assert result.exit_code == ExitStatus.INVALID_PYPROJECT
     assert result.stderr == (
         "Error: [tool.bump-minimum-dependencies] in pyproject.toml: Unknown "
         "setting 'drop-mnths' in groups. Did you mean 'drop-months'?\n"
@@ -697,7 +786,7 @@ def test_cli_kitchen_sink(
     edge cases, configured by its [tool.bump-minimum-dependencies] table.
 
     The comments in ``kitchen_sink_12_6/pyproject.toml`` explain each
-    expected result. The exit status is 1 because pytest-xdist has two
+    expected result. The exit status is 6 because pytest-xdist has two
     entries in the "test" extra, which uv add cannot update.
     """
     freezer.move_to("2026-08-18")
@@ -707,7 +796,7 @@ def test_cli_kitchen_sink(
 
     result = CliRunner().invoke(main, [])
 
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == ExitStatus.MULTIPLE_ENTRIES, result.output
     assert "pytest-xdist" in result.stderr
     assert (
         pyproject.read_text()
